@@ -5,7 +5,8 @@ import { apiUrl } from "../../../config/api";
 import { Paginacion } from "../../../components/Paginacion/Paginacion";
 
 type DimensionVentas = "producto" | "categoria" | "pago" | "cliente";
-type SituacionPedido = "validas" | "pagadas" | "pendientes" | "anuladas" | "todas";
+type EstadoPedidoFiltro = "validas" | "anuladas" | "todas";
+type EstadoPagoFiltro = "Todos" | "Pagadas" | "Pendientes";
 type PresetFecha = "hoy" | "semana" | "mes" | "mes_anterior" | "personalizado";
 type TipoComprobanteFiltro = "Todos" | "Boleta" | "Factura";
 type OrdenProducto = "mas_vendidos" | "menos_vendidos" | "ingresos";
@@ -136,7 +137,8 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
     const [preset, setPreset] = useState<PresetFecha>("mes");
     const [desde, setDesde] = useState(() => calcularRangoPreset("mes").desde);
     const [hasta, setHasta] = useState(() => calcularRangoPreset("mes").hasta);
-    const [situacion, setSituacion] = useState<SituacionPedido>("validas");
+    const [estadoPedido, setEstadoPedido] = useState<EstadoPedidoFiltro>("validas");
+    const [estadoPago, setEstadoPago] = useState<EstadoPagoFiltro>("Todos");
     const [filtroCategoria, setFiltroCategoria] = useState("Todas");
     const [filtroMetodoPago, setFiltroMetodoPago] = useState("Todos");
     const [filtroComprobante, setFiltroComprobante] = useState<TipoComprobanteFiltro>("Todos");
@@ -182,7 +184,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
     useEffect(() => {
         setPagina(1);
         setPaginaComp(1);
-    }, [dimension, desde, hasta, situacion, filtroCategoria, filtroMetodoPago, filtroComprobante, busquedaCliente, filtroProductoId, ordenProducto]);
+    }, [dimension, desde, hasta, estadoPedido, estadoPago, filtroCategoria, filtroMetodoPago, filtroComprobante, busquedaCliente, filtroProductoId, ordenProducto]);
 
     const seleccionarPreset = (nuevo: PresetFecha) => {
         setPreset(nuevo);
@@ -198,7 +200,8 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
         setPreset("mes");
         setDesde(rango.desde);
         setHasta(rango.hasta);
-        setSituacion("validas");
+        setEstadoPedido("validas");
+        setEstadoPago("Todos");
         setFiltroCategoria("Todas");
         setFiltroMetodoPago("Todos");
         setFiltroComprobante("Todos");
@@ -232,10 +235,10 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
 
     const esPendientePago = (p: PedidoRep) => {
         const pag = (p.estadoPago || "").toLowerCase();
-        return !esAnulado(p) && (pag.includes("pend") || pag.includes("verif"));
+        return pag.includes("pend") || pag.includes("verif");
     };
 
-    const esPagado = (p: PedidoRep) => !esAnulado(p) && (p.estadoPago || "").toLowerCase() === "pagado";
+    const esPagado = (p: PedidoRep) => (p.estadoPago || "").toLowerCase() === "pagado";
 
     const hayFiltroProductoOCategoria = filtroCategoria !== "Todas" || filtroProductoId !== "";
 
@@ -255,10 +258,10 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             const dia = (p.fecha || "").slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}/.test(dia)) continue;
             if (dia < desde || dia > hasta) continue;
-            if (situacion === "validas" && esAnulado(p)) continue;
-            if (situacion === "pagadas" && !esPagado(p)) continue;
-            if (situacion === "pendientes" && !esPendientePago(p)) continue;
-            if (situacion === "anuladas" && !esAnulado(p)) continue;
+            if (estadoPedido === "validas" && esAnulado(p)) continue;
+            if (estadoPedido === "anuladas" && !esAnulado(p)) continue;
+            if (estadoPago === "Pagadas" && !esPagado(p)) continue;
+            if (estadoPago === "Pendientes" && !esPendientePago(p)) continue;
             if (filtroMetodoPago !== "Todos" && p.metodoPago !== filtroMetodoPago) continue;
 
             const tipoComp = p.comprobante?.tipo || "";
@@ -319,7 +322,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             cantidadBoletas,
             cantidadFacturas,
         };
-    }, [pedidos, desde, hasta, situacion, filtroMetodoPago, filtroComprobante, busquedaCliente, filtroCategoria, filtroProductoId, hayFiltroProductoOCategoria, productoPorId]);
+    }, [pedidos, desde, hasta, estadoPedido, estadoPago, filtroMetodoPago, filtroComprobante, busquedaCliente, filtroCategoria, filtroProductoId, hayFiltroProductoOCategoria, productoPorId]);
 
     // Agrupación de la vista activa a partir del mismo dataset común
     const vistaActiva = useMemo(() => {
@@ -508,7 +511,8 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             ["Vista", dimMeta.label],
             ["Desde", desde],
             ["Hasta", hasta],
-            ["Situación del pedido", situacion],
+            ["Estado del pedido", estadoPedido],
+            ["Estado de pago", estadoPago],
             ["Categoría", filtroCategoria],
             ["Forma de pago", filtroMetodoPago],
             ["Tipo comprobante", filtroComprobante],
@@ -626,7 +630,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                     ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                         Desde
                         <input
@@ -655,13 +659,19 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         />
                     </label>
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Situación del pedido
-                        <select className={`${campoClass} mt-1`} value={situacion} onChange={(e) => setSituacion(e.target.value as SituacionPedido)}>
-                            <option value="validas">Ventas válidas (no anuladas)</option>
-                            <option value="pagadas">Solo pagadas (Ingresos)</option>
-                            <option value="pendientes">Pendientes de pago</option>
+                        Estado del pedido
+                        <select className={`${campoClass} mt-1`} value={estadoPedido} onChange={(e) => setEstadoPedido(e.target.value as EstadoPedidoFiltro)}>
+                            <option value="validas">Válidas (no anuladas)</option>
                             <option value="anuladas">Anuladas / Canceladas</option>
                             <option value="todas">Todas</option>
+                        </select>
+                    </label>
+                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Estado de pago
+                        <select className={`${campoClass} mt-1`} value={estadoPago} onChange={(e) => setEstadoPago(e.target.value as EstadoPagoFiltro)}>
+                            <option value="Todos">Todos</option>
+                            <option value="Pagadas">Pagadas</option>
+                            <option value="Pendientes">Pendientes</option>
                         </select>
                     </label>
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -744,7 +754,9 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                             </select>
                         </label>
                     ) : (
-                        <span />
+                        <span className="text-[11px] text-slate-400">
+                            La boleta o factura se emite al registrar la venta; por defecto se muestran las ventas válidas sin depender del pago.
+                        </span>
                     )}
                     <button
                         type="button"

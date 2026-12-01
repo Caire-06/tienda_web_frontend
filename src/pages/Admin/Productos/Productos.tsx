@@ -14,7 +14,6 @@ import { EditorEspecificaciones } from "../../../components/EditorEspecificacion
 import { generarEspecificacionesPorDefecto } from "../../../data/plantillasEspecificaciones";
 import {
     limpiarDecimal,
-    limpiarEnteroNoNegativo,
     parsearNumeroSeguro,
 } from "../../../utils/validaciones";
 
@@ -119,7 +118,6 @@ function Productos() {
     const [guardando, setGuardando] = useState(false);
     const [precioTexto, setPrecioTexto] = useState("");
     const [stockTexto, setStockTexto] = useState("0");
-    const [costoInicialTexto, setCostoInicialTexto] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
 
     // Pop up de Confirmación de Registro Exitoso
@@ -199,7 +197,6 @@ function Productos() {
         setPreviewImagen("");
         setPrecioTexto("");
         setStockTexto("0");
-        setCostoInicialTexto("");
         setErrorModal(null);
         setModalAbierto(true);
     };
@@ -239,7 +236,6 @@ function Productos() {
         setPreviewImagen(p.imagen || "");
         setPrecioTexto(String(p.precio));
         setStockTexto(String(p.stock));
-        setCostoInicialTexto(p.costoUnitarioInicial != null ? String(p.costoUnitarioInicial) : "");
         setErrorModal(null);
         setModalAbierto(true);
     };
@@ -261,9 +257,6 @@ function Productos() {
         const nombreLimpio = form.nombre.trim();
         const precioNum = parsearNumeroSeguro(precioTexto);
         const stockNum = parsearNumeroSeguro(stockTexto);
-        const costoInicialNum = costoInicialTexto.trim()
-            ? parsearNumeroSeguro(costoInicialTexto)
-            : undefined;
 
         // Resolver categoría final (si eligió crear una nueva)
         let categoriaFinal = form.categoria;
@@ -297,17 +290,15 @@ function Productos() {
             setErrorModal("El nombre del producto debe tener al menos 2 caracteres.");
             return;
         }
-        if (precioNum <= 0) {
-            setErrorModal("Ingresa un precio de venta válido mayor a S/ 0.00.");
-            return;
-        }
-        if (stockNum < 0) {
-            setErrorModal("El stock físico no puede ser negativo.");
-            return;
-        }
-        if (!modoEdicion && stockNum > 0 && (costoInicialNum === undefined || !Number.isFinite(costoInicialNum) || costoInicialNum <= 0)) {
-            setErrorModal("Ingresa un costo unitario inicial mayor a cero cuando exista stock.");
-            return;
+        if (modoEdicion) {
+            if (precioNum < 0) {
+                setErrorModal("El precio de venta no puede ser negativo.");
+                return;
+            }
+            if (stockNum < 0) {
+                setErrorModal("El stock físico no puede ser negativo.");
+                return;
+            }
         }
 
         setGuardando(true);
@@ -355,13 +346,12 @@ function Productos() {
                 const creado = await crearProducto(token, {
                     nombre: nombreLimpio,
                     categoria: categoriaFinal,
-                    precio: precioNum,
-                    stock: Math.trunc(stockNum),
+                    precio: 0,
+                    stock: 0,
                     imagen: urlImagenFinal,
                     descripcion: form.descripcion.trim(),
                     marca: marcaFinal,
                     especificaciones: form.especificaciones,
-                    costoUnitarioInicial: costoInicialNum,
                 });
                 setProductos((prev) => [creado, ...prev]);
                 setModalAbierto(false);
@@ -682,54 +672,41 @@ function Productos() {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Precio Venta (S/) *
-                                    </label>
-                                    <input
-                                        required
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        value={precioTexto}
-                                        onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
-                                    />
+                            {!modoEdicion ? (
+                                <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 text-xs text-blue-800 dark:text-blue-300">
+                                    <strong>Alta en catálogo:</strong> El stock, costo de compra y precio de venta se asignarán al registrar la entrada de mercadería en el <strong>Kardex</strong> con su proveedor.
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Stock Físico *
-                                    </label>
-                                    <input
-                                        required
-                                        type="text"
-                                        inputMode="numeric"
-                                        placeholder="0"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        readOnly={modoEdicion}
-                                        value={stockTexto}
-                                        onChange={(e) => setStockTexto(limpiarEnteroNoNegativo(e.target.value))}
-                                    />
+                            ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                            Precio Venta (S/)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="0.00"
+                                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                            value={precioTexto}
+                                            onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                            Stock Físico
+                                        </label>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="0"
+                                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                            readOnly
+                                            disabled
+                                            value={stockTexto}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Costo unitario inicial (S/)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        readOnly={modoEdicion}
-                                        value={costoInicialTexto}
-                                        onChange={(e) => setCostoInicialTexto(limpiarDecimal(e.target.value))}
-                                    />
-                                    <p className="mt-1 text-[10px] text-slate-400">
-                                        No es el precio de venta; valoriza el inventario inicial en el Kardex.
-                                    </p>
-                                </div>
-                            </div>
+                            )}
 
                             {/* Carga de Imagen a Cloudinary con Vista Previa */}
                             <div className="space-y-1.5 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30">

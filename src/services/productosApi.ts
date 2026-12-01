@@ -128,8 +128,8 @@ export async function crearProducto(
     datos: {
         nombre: string;
         categoria: string;
-        precio: number;
-        stock: number;
+        precio?: number;
+        stock?: number;
         imagen?: string;
         descripcion: string;
         marca?: string;
@@ -146,8 +146,8 @@ export async function crearProducto(
         body: JSON.stringify({
             nombre: datos.nombre,
             categoria: datos.categoria,
-            precio: datos.precio,
-            stock: datos.stock,
+            precio: datos.precio ?? 0,
+            stock: datos.stock ?? 0,
             imagen: datos.imagen,
             descripcion: datos.descripcion,
             activo: true,

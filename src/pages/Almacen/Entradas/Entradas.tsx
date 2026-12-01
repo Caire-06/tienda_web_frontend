@@ -26,6 +26,7 @@ function Entradas() {
     const [proveedorId, setProveedorId] = useState(0);
     const [cantidadTexto, setCantidadTexto] = useState("");
     const [costoTexto, setCostoTexto] = useState("");
+    const [precioVentaTexto, setPrecioVentaTexto] = useState("");
     const [guia, setGuia] = useState("");
     const [factura, setFactura] = useState("");
     const [ok, setOk] = useState("");
@@ -116,6 +117,7 @@ function Entradas() {
     const stockActual = prod?.stock ?? 0;
     const cantidad = parsearNumeroSeguro(cantidadTexto);
     const costo = parsearNumeroSeguro(costoTexto);
+    const precioVenta = parsearNumeroSeguro(precioVentaTexto);
     const nuevoStock = stockActual + Math.max(0, cantidad);
 
     // Al cambiar la categoría, si el producto actual no pertenece al filtro, restablecer selección
@@ -126,14 +128,17 @@ function Entradas() {
             if (prodActual && prodActual.categoria !== nuevaCat) {
                 setProductoId(0);
                 setCostoTexto("");
+                setPrecioVentaTexto("");
             }
         }
     };
 
-    // Cada compra tiene su propio costo de adquisición, sin sugerir el PVP.
+    // Cada compra tiene su propio costo de adquisición; el precio de venta se precarga solo si ya fue definido.
     const seleccionarProducto = (nuevoId: number) => {
         setProductoId(nuevoId);
         setCostoTexto("");
+        const seleccionado = productos.find((p) => p.id === nuevoId);
+        setPrecioVentaTexto(seleccionado && seleccionado.precio > 0 ? seleccionado.precio.toFixed(2) : "");
     };
 
     const limpiarFormulario = () => {
@@ -141,6 +146,7 @@ function Entradas() {
         setProveedorId(0);
         setCantidadTexto("");
         setCostoTexto("");
+        setPrecioVentaTexto("");
         setGuia("");
         setFactura("");
         setErrorForm("");
@@ -167,12 +173,24 @@ function Entradas() {
             setErrorForm("Ingresa un costo unitario válido de compra.");
             return;
         }
+        if (!precioVentaTexto.trim() || !Number.isFinite(precioVenta) || precioVenta <= 0) {
+            setErrorForm("Ingresa un precio de venta válido mayor a S/ 0.00.");
+            return;
+        }
         try {
             await registrarEntradaBackend(token, [
-                { idProducto: prod.id, idProveedor: proveedorId, cantidad, costoUnitario: costo, guia: guia.trim() || undefined, factura: factura.trim() || undefined },
+                {
+                    idProducto: prod.id,
+                    idProveedor: proveedorId,
+                    cantidad,
+                    costoUnitario: costo,
+                    precioVenta,
+                    guia: guia.trim() || undefined,
+                    factura: factura.trim() || undefined,
+                },
             ]);
             setOk(
-                `✓ Entrada registrada: ${prod.nombre} +${cantidad} unidades (costo S/ ${formatoImporte(costo)}) del proveedor ${
+                `✓ Entrada registrada: ${prod.nombre} +${cantidad} unidades (costo S/ ${formatoImporte(costo)}, PVP S/ ${formatoImporte(precioVenta)}) del proveedor ${
                     proveedores.find((p) => p.id === proveedorId)?.nombre ?? proveedorId
                 }`
             );
@@ -289,8 +307,8 @@ function Entradas() {
                     )}
                 </div>
 
-                {/* Cantidad y Costo de Adquisición */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Cantidad, Costo de Adquisición y Precio de Venta */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1.5">
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                             Cantidad a Ingresar
@@ -306,23 +324,37 @@ function Entradas() {
                         />
                     </div>
                     <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                                Costo Unitario Compra (S/)
-                            </label>
-
-                        </div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                            Costo Compra (S/)
+                        </label>
                         <input
                             className={inputClass}
                             type="text"
                             inputMode="decimal"
                             value={costoTexto}
                             onChange={(e) => setCostoTexto(limpiarDecimal(e.target.value))}
-                            placeholder="Ingresa el costo de esta compra"
+                            placeholder="Ej. 150.00"
                             required
                         />
                         <p className="text-[10px] text-slate-400">
-                            Costo de adquisición pactado con el proveedor en esta entrada.
+                            Costo pactado con el proveedor.
+                        </p>
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                            Precio Venta (S/)
+                        </label>
+                        <input
+                            className={inputClass}
+                            type="text"
+                            inputMode="decimal"
+                            value={precioVentaTexto}
+                            onChange={(e) => setPrecioVentaTexto(limpiarDecimal(e.target.value))}
+                            placeholder="Ej. 199.00"
+                            required
+                        />
+                        <p className="text-[10px] text-slate-400">
+                            Precio al público (PVP) en tienda.
                         </p>
                     </div>
                 </div>

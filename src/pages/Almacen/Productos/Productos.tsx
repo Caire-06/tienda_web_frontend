@@ -1,3 +1,4 @@
+import { formatoImporte } from "../../../utils/formatoImporte";
 import { useEffect, useState, useMemo } from "react";
 import { useAuth } from "../../../context/AuthContext";
 import {
@@ -116,6 +117,7 @@ function Productos() {
     const [form, setForm] = useState<DatosProducto>(VACIO);
     const [precioTexto, setPrecioTexto] = useState("");
     const [stockTexto, setStockTexto] = useState("0");
+    const [costoInicialTexto, setCostoInicialTexto] = useState("");
     const [guardando, setGuardando] = useState(false);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [subiendo, setSubiendo] = useState(false);
@@ -200,6 +202,7 @@ function Productos() {
         setNombreMarcaNueva("");
         setPrecioTexto("");
         setStockTexto("0");
+        setCostoInicialTexto("");
         setArchivo(null);
         setPreview("");
         setErrorModal(null);
@@ -227,6 +230,7 @@ function Productos() {
         });
         setPrecioTexto(String(p.precio));
         setStockTexto(String(p.stock));
+        setCostoInicialTexto(p.costoUnitarioInicial != null ? String(p.costoUnitarioInicial) : "");
         setArchivo(null);
         setPreview(p.imagen || "");
         setErrorModal(null);
@@ -242,6 +246,9 @@ function Productos() {
         const marcaFinal = (esMarcaNueva ? nombreMarcaNueva : form.marca || "Genérico").trim();
         const precioNum = parsearNumeroSeguro(precioTexto);
         const stockNum = parsearNumeroSeguro(stockTexto);
+        const costoInicialNum = costoInicialTexto.trim()
+            ? parsearNumeroSeguro(costoInicialTexto)
+            : undefined;
 
         if (nombreLimpio.length < 2) {
             setErrorModal("Ingresa un nombre válido para el producto (mínimo 2 caracteres).");
@@ -257,6 +264,10 @@ function Productos() {
         }
         if (stockNum < 0) {
             setErrorModal("El stock no puede ser negativo.");
+            return;
+        }
+        if (formId === null && stockNum > 0 && (costoInicialNum === undefined || !Number.isFinite(costoInicialNum) || costoInicialNum <= 0)) {
+            setErrorModal("Ingresa un costo unitario inicial mayor a cero cuando exista stock.");
             return;
         }
 
@@ -282,15 +293,16 @@ function Productos() {
                 nombre: nombreLimpio,
                 categoria: categoriaFinal,
                 precio: precioNum,
-                stock: Math.trunc(stockNum),
+                stock: formId === null ? Math.trunc(stockNum) : undefined,
                 imagen: imagenFinal,
                 descripcion: form.descripcion.trim(),
                 marca: marcaFinal,
                 especificaciones: form.especificaciones ?? [],
+                costoUnitarioInicial: formId === null ? costoInicialNum : undefined,
             };
 
             if (formId === null) {
-                await crearProducto(token, payload);
+                await crearProducto(token, { ...payload, stock: Math.trunc(stockNum) });
                 setPopupExito({
                     visible: true,
                     titulo: "¡Producto Registrado con Éxito!",
@@ -400,7 +412,7 @@ function Productos() {
                                 </td>
                                 <td className="text-xs text-slate-500">{p.categoria}</td>
                                 <td className="text-xs text-slate-500">{p.marca || "Genérico"}</td>
-                                <td className="font-mono font-bold text-xs">S/ {p.precio.toLocaleString("es-PE")}</td>
+                                <td className="font-mono font-bold text-xs">S/ {formatoImporte(p.precio)}</td>
                                 <td className="font-mono font-bold text-xs">{p.stock}</td>
                                 <td>
                                     <span className={`badge ${!p.activo ? "gris" : p.stock === 0 ? "off" : p.stock < 10 ? "pend" : "ok"}`}>
@@ -548,7 +560,7 @@ function Productos() {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <div className="space-y-1">
                                     <label className="text-xs font-semibold text-slate-500">Precio Venta (S/) *</label>
                                     <input
@@ -568,11 +580,27 @@ function Productos() {
                                         type="text"
                                         inputMode="numeric"
                                         placeholder="0"
+                                        readOnly={formId !== null}
                                         value={stockTexto}
                                         onChange={(e) => setStockTexto(limpiarEnteroNoNegativo(e.target.value))}
                                         required
                                         disabled={formId !== null}
                                     />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-slate-500">Costo unitario inicial (S/)</label>
+                                    <input
+                                        className={inputClass}
+                                        type="text"
+                                        inputMode="decimal"
+                                        placeholder="0.00"
+                                        readOnly={formId !== null}
+                                        value={costoInicialTexto}
+                                        onChange={(e) => setCostoInicialTexto(limpiarDecimal(e.target.value))}
+                                    />
+                                    <p className="text-[10px] text-slate-400">
+                                        No es el precio de venta; valoriza el inventario inicial en el Kardex.
+                                    </p>
                                 </div>
                             </div>
 

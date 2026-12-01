@@ -1,3 +1,4 @@
+import { formatoImporte } from "../../../utils/formatoImporte";
 import { useEffect, useState, useMemo } from "react";
 import { useAuth } from "../../../context/AuthContext";
 import {
@@ -118,6 +119,7 @@ function Productos() {
     const [guardando, setGuardando] = useState(false);
     const [precioTexto, setPrecioTexto] = useState("");
     const [stockTexto, setStockTexto] = useState("0");
+    const [costoInicialTexto, setCostoInicialTexto] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
 
     // Pop up de Confirmación de Registro Exitoso
@@ -197,6 +199,7 @@ function Productos() {
         setPreviewImagen("");
         setPrecioTexto("");
         setStockTexto("0");
+        setCostoInicialTexto("");
         setErrorModal(null);
         setModalAbierto(true);
     };
@@ -236,6 +239,7 @@ function Productos() {
         setPreviewImagen(p.imagen || "");
         setPrecioTexto(String(p.precio));
         setStockTexto(String(p.stock));
+        setCostoInicialTexto(p.costoUnitarioInicial != null ? String(p.costoUnitarioInicial) : "");
         setErrorModal(null);
         setModalAbierto(true);
     };
@@ -257,6 +261,9 @@ function Productos() {
         const nombreLimpio = form.nombre.trim();
         const precioNum = parsearNumeroSeguro(precioTexto);
         const stockNum = parsearNumeroSeguro(stockTexto);
+        const costoInicialNum = costoInicialTexto.trim()
+            ? parsearNumeroSeguro(costoInicialTexto)
+            : undefined;
 
         // Resolver categoría final (si eligió crear una nueva)
         let categoriaFinal = form.categoria;
@@ -298,6 +305,10 @@ function Productos() {
             setErrorModal("El stock físico no puede ser negativo.");
             return;
         }
+        if (!modoEdicion && stockNum > 0 && (costoInicialNum === undefined || !Number.isFinite(costoInicialNum) || costoInicialNum <= 0)) {
+            setErrorModal("Ingresa un costo unitario inicial mayor a cero cuando exista stock.");
+            return;
+        }
 
         setGuardando(true);
         try {
@@ -327,7 +338,6 @@ function Productos() {
                     nombre: nombreLimpio,
                     categoria: categoriaFinal,
                     precio: precioNum,
-                    stock: Math.trunc(stockNum),
                     imagen: urlImagenFinal,
                     descripcion: form.descripcion.trim(),
                     marca: marcaFinal,
@@ -351,6 +361,7 @@ function Productos() {
                     descripcion: form.descripcion.trim(),
                     marca: marcaFinal,
                     especificaciones: form.especificaciones,
+                    costoUnitarioInicial: costoInicialNum,
                 });
                 setProductos((prev) => [creado, ...prev]);
                 setModalAbierto(false);
@@ -510,7 +521,7 @@ function Productos() {
                                         <td className="p-3.5 text-slate-600 dark:text-slate-300 font-medium">{p.categoria}</td>
                                         <td className="p-3.5 text-slate-500">{p.marca || "Genérico"}</td>
                                         <td className="p-3.5 font-mono font-bold text-slate-900 dark:text-white">
-                                            S/ {p.precio.toFixed(2)}
+                                            S/ {formatoImporte(p.precio)}
                                         </td>
                                         <td className="p-3.5 font-mono font-semibold text-slate-700 dark:text-slate-300">
                                             {p.stock}
@@ -671,7 +682,7 @@ function Productos() {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                                         Precio Venta (S/) *
@@ -696,9 +707,27 @@ function Productos() {
                                         inputMode="numeric"
                                         placeholder="0"
                                         className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                        readOnly={modoEdicion}
                                         value={stockTexto}
                                         onChange={(e) => setStockTexto(limpiarEnteroNoNegativo(e.target.value))}
                                     />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                        Costo unitario inicial (S/)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        placeholder="0.00"
+                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                        readOnly={modoEdicion}
+                                        value={costoInicialTexto}
+                                        onChange={(e) => setCostoInicialTexto(limpiarDecimal(e.target.value))}
+                                    />
+                                    <p className="mt-1 text-[10px] text-slate-400">
+                                        No es el precio de venta; valoriza el inventario inicial en el Kardex.
+                                    </p>
                                 </div>
                             </div>
 

@@ -53,15 +53,17 @@ function Ventas() {
     const [proveedores, setProveedores] = useState<Proveedor[]>([]);
     const [comprando, setComprando] = useState(true);
     const [paginaCompras, setPaginaCompras] = useState(1);
+    const [porPaginaVentas, setPorPaginaVentas] = useState(REGISTROS_POR_PAGINA);
+    const [porPaginaCompras, setPorPaginaCompras] = useState(REGISTROS_POR_PAGINA);
     const [totalPaginasCompras, setTotalPaginasCompras] = useState(1);
     const [totalRegistrosCompras, setTotalRegistrosCompras] = useState(0);
 
-    const cargar = async (p: number = pagina) => {
+    const cargar = async (p: number = pagina, lim: number = porPaginaVentas) => {
         if (!token) return;
         setCargando(true);
         setError(null);
         try {
-            const data = await listarPedidosAdminPaginado(token, p, REGISTROS_POR_PAGINA);
+            const data = await listarPedidosAdminPaginado(token, p, lim);
             setVentas(data.contenido);
             setTotalPaginas(data.totalPaginas);
             setTotalRegistros(data.totalElementos);
@@ -72,12 +74,12 @@ function Ventas() {
         }
     };
 
-    const cargarCompras = async (p: number = paginaCompras) => {
+    const cargarCompras = async (p: number = paginaCompras, lim: number = porPaginaCompras) => {
         if (!token) return;
         setComprando(true);
         setError(null);
         try {
-            const data = await listarComprasPaginado(token, p, REGISTROS_POR_PAGINA);
+            const data = await listarComprasPaginado(token, p, lim);
             setCompras(data.contenido);
             setTotalPaginasCompras(data.totalPaginas);
             setTotalRegistrosCompras(data.totalElementos);
@@ -95,12 +97,12 @@ function Ventas() {
     useEffect(() => {
         if (token) {
             if (vista === "ventas") {
-                cargar(pagina);
+                cargar(pagina, porPaginaVentas);
             } else {
-                cargarCompras(paginaCompras);
+                cargarCompras(paginaCompras, porPaginaCompras);
             }
         }
-    }, [token, pagina, vista, paginaCompras]);
+    }, [token, pagina, porPaginaVentas, vista, paginaCompras, porPaginaCompras]);
 
     const pendientesVerificar = ventas.filter(
         (v) => v.estadoPago === "Por verificar" || v.estado === "Pendiente de pago"
@@ -374,7 +376,17 @@ function Ventas() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPaginaVentas}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPaginaVentas(n);
+                    setPagina(1);
+                }}
+            />
 
             {detalle && (
                 <div className="modal-fondo">
@@ -705,7 +717,12 @@ function Ventas() {
                 paginaActual={paginaCompras}
                 totalPaginas={totalPaginasCompras}
                 totalRegistros={totalRegistrosCompras}
+                porPagina={porPaginaCompras}
                 onCambiar={setPaginaCompras}
+                onCambiarPorPagina={(n) => {
+                    setPorPaginaCompras(n);
+                    setPaginaCompras(1);
+                }}
             />
             </>
             )}

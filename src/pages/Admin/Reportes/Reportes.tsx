@@ -1,12 +1,13 @@
-import ReportesAnaliticos, { type TipoAnalitico } from "./ReportesAnaliticos";
+import ReportesAnaliticos from "./ReportesAnaliticos";
+import ReporteVentasCompleto from "./ReporteVentasCompleto";
 import { formatoImporte } from "../../../utils/formatoImporte";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../../context/AuthContext";
 import { obtenerReporteParametrizado } from "../../../services/reportesApi";
 import { Paginacion, REGISTROS_POR_PAGINA } from "../../../components/Paginacion/Paginacion";
 
-type TipoReporte = "ventas" | "inventario" | "usuarios";
-type Pestaña = TipoReporte | TipoAnalitico;
+type TipoReporte = "inventario" | "usuarios";
+type Pestaña = "ventas" | TipoReporte | "valorizacion";
 
 function Reportes() {
     const { token } = useAuth();
@@ -15,10 +16,11 @@ function Reportes() {
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
 
-    const nuevo = tipoActivo === "valorizacion" || tipoActivo === "ventasPeriodo";
+    const nuevo = tipoActivo === "valorizacion" || tipoActivo === "ventas";
     const cargarReporte = async (tipo: Pestaña) => {
-        if (tipo === "valorizacion" || tipo === "ventasPeriodo") return;
+        if (tipo === "valorizacion" || tipo === "ventas") return;
         if (!token) return;
         setCargando(true);
         setError(null);
@@ -38,8 +40,8 @@ function Reportes() {
     }, [token, tipoActivo]);
 
     const filas = datos?.filas ?? [];
-    const totalPaginas = Math.max(1, Math.ceil(filas.length / REGISTROS_POR_PAGINA));
-    const visiblesFilas = filas.slice((pagina - 1) * REGISTROS_POR_PAGINA, pagina * REGISTROS_POR_PAGINA);
+    const totalPaginas = Math.max(1, Math.ceil(filas.length / porPagina));
+    const visiblesFilas = filas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     // Exportación a Excel (.csv UTF-8 compatible con Microsoft Excel)
     const exportarExcel = () => {
@@ -161,9 +163,22 @@ function Reportes() {
                 >
                     3. Usuarios y Accesos
                 </button>
-                {([['valorizacion','4. Valorización del inventario'],['ventasPeriodo','5. Ventas por período']] as const).map(([id,nombre]) => <button key={id} onClick={()=>setTipoActivo(id)} className={`px-4 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${tipoActivo===id?'border-blue-600 text-blue-600 dark:text-blue-400':'border-transparent text-slate-500'}`}>{nombre}</button>)}
+                <button
+                    onClick={() => setTipoActivo("valorizacion")}
+                    className={`px-4 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${
+                        tipoActivo === "valorizacion"
+                            ? "border-blue-600 text-blue-600 dark:text-blue-400"
+                            : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                    }`}
+                >
+                    4. Valorización del inventario
+                </button>
             </div>
-            {nuevo ? <ReportesAnaliticos key={tipoActivo} tipo={tipoActivo as TipoAnalitico} token={token}/> : <>
+            {tipoActivo === "valorizacion" ? (
+                <ReportesAnaliticos key="valorizacion" tipo="valorizacion" token={token} />
+            ) : tipoActivo === "ventas" ? (
+                <ReporteVentasCompleto key="ventas" token={token} />
+            ) : <>
             {error && (
                 <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400">
                     {error}
@@ -177,42 +192,6 @@ function Reportes() {
             ) : datos ? (
                 <div className="space-y-6">
                     {/* RESUMEN ANALÍTICO */}
-                    {tipoActivo === "ventas" && (
-                        <>
-                            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div className="admin-card">
-                                    <span>Total Facturado</span>
-                                    <strong>S/ {formatoImporte(Number(datos.totalVentas || 0))}</strong>
-                                </div>
-                                <div className="admin-card">
-                                    <span>N° Transacciones</span>
-                                    <strong>{datos.totalPedidos || 0} pedidos</strong>
-                                </div>
-                                <div className="admin-card">
-                                    <span>Ticket Promedio</span>
-                                    <strong>S/ {formatoImporte(Number(datos.ticketPromedio || 0))}</strong>
-                                </div>
-                            </section>
-
-                            {/* Ventas Agrupadas por Fecha */}
-                            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
-                                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                                    Ventas por Día (S/)
-                                </h3>
-                                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 pt-2">
-                                    {Object.entries(datos.ventasPorDia || {}).map(([fecha, tot]: any) => (
-                                        <div key={fecha} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 text-center">
-                                            <div className="text-[11px] font-mono text-slate-500">{fecha}</div>
-                                            <div className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">
-                                                S/ {formatoImporte(Number(tot))}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </section>
-                        </>
-                    )}
-
                     {tipoActivo === "inventario" && (
                         <>
                             <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -259,16 +238,6 @@ function Reportes() {
                     <div className="tabla-wrap">
                         <table className="tabla">
                             <thead>
-                                {tipoActivo === "ventas" && (
-                                    <tr>
-                                        <th>N° Venta</th>
-                                        <th>Cliente</th>
-                                        <th>Comprobante</th>
-                                        <th>Fecha</th>
-                                        <th>Total</th>
-                                        <th>Estado</th>
-                                    </tr>
-                                )}
                                 {tipoActivo === "inventario" && (
                                     <tr>
                                         <th>Producto</th>
@@ -299,26 +268,7 @@ function Reportes() {
                                     </tr>
                                 ) : (
                                     visiblesFilas.map((f: any, idx: number) => {
-                                        if (tipoActivo === "ventas") {
-                                            return (
-                                                <tr key={idx}>
-                                                    <td className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400">
-                                                        {f.numero}
-                                                    </td>
-                                                    <td className="font-semibold">{f.cliente}</td>
-                                                    <td className="text-xs">
-                                                        <span className="font-mono">{f.numeroComprobante}</span> ({f.tipoComprobante})
-                                                    </td>
-                                                    <td className="text-xs text-slate-500">{f.fecha?.slice(0, 10)}</td>
-                                                    <td className="font-mono font-bold">
-                                                        S/ {formatoImporte(Number(f.total))}
-                                                    </td>
-                                                    <td>
-                                                        <span className="badge ok">{f.estado}</span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        } else if (tipoActivo === "inventario") {
+                                        if (tipoActivo === "inventario") {
                                             return (
                                                 <tr key={idx}>
                                                     <td className="font-semibold">{f.nombre}</td>
@@ -362,7 +312,17 @@ function Reportes() {
             ) : null}
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={filas.length} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={filas.length}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
             </>}
         </div>
     );

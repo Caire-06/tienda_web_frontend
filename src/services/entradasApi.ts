@@ -6,6 +6,7 @@ export interface ItemEntrada {
     idProveedor: number;
     cantidad: number;
     costoUnitario: number;
+    precioVenta?: number;
     guia?: string;
     factura?: string;
 }

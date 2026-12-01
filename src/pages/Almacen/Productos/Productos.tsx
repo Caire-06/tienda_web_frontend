@@ -14,7 +14,6 @@ import { EditorEspecificaciones } from "../../../components/EditorEspecificacion
 import { generarEspecificacionesPorDefecto } from "../../../data/plantillasEspecificaciones";
 import {
     limpiarDecimal,
-    limpiarEnteroNoNegativo,
     parsearNumeroSeguro,
 } from "../../../utils/validaciones";
 
@@ -117,13 +116,15 @@ function Productos() {
     const [form, setForm] = useState<DatosProducto>(VACIO);
     const [precioTexto, setPrecioTexto] = useState("");
     const [stockTexto, setStockTexto] = useState("0");
-    const [costoInicialTexto, setCostoInicialTexto] = useState("");
     const [guardando, setGuardando] = useState(false);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [subiendo, setSubiendo] = useState(false);
+    const [toastImagen, setToastImagen] = useState("");
     const [preview, setPreview] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc" | "precio_asc" | "precio_desc" | "stock_asc" | "stock_desc">("nombre_asc");
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -143,10 +144,10 @@ function Productos() {
         return [...MARCAS_BASE, ...customMarcas.filter((m) => !MARCAS_BASE.includes(m))];
     }, [customMarcas]);
 
-    const refrescar = async (p: number = pagina) => {
+    const refrescar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         try {
-            const res = await listarProductosPaginado(token, p, REGISTROS_POR_PAGINA, categoria, busqueda);
+            const res = await listarProductosPaginado(token, p, lim, categoria, busqueda);
             setProductos(res.contenido);
             setTotalPaginas(res.totalPaginas);
             setTotalRegistros(res.totalElementos);
@@ -163,7 +164,7 @@ function Productos() {
             return;
         }
         setCargando(true);
-        listarProductosPaginado(token, pagina, REGISTROS_POR_PAGINA, categoria, busqueda)
+        listarProductosPaginado(token, pagina, porPagina, categoria, busqueda)
             .then((res) => {
                 if (activo) {
                     setProductos(res.contenido);
@@ -174,15 +175,25 @@ function Productos() {
             .catch(() => { if (activo) setProductos([]); })
             .finally(() => { if (activo) setCargando(false); });
         return () => { activo = false; };
-    }, [token, pagina, categoria, busqueda]);
+    }, [token, pagina, porPagina, categoria, busqueda]);
 
-    const visibles = productos.filter((p) => {
-        if (estado === "disponible" && !(p.activo && p.stock >= 10)) return false;
-        if (estado === "bajo" && !(p.activo && p.stock > 0 && p.stock < 10)) return false;
-        if (estado === "sin" && !(p.activo && p.stock === 0)) return false;
-        if (estado === "inactivo" && p.activo) return false;
-        return true;
-    });
+    const visibles = useMemo(() => {
+        const filtrados = productos.filter((p) => {
+            if (estado === "disponible" && !(p.activo && p.stock >= 10)) return false;
+            if (estado === "bajo" && !(p.activo && p.stock > 0 && p.stock < 10)) return false;
+            if (estado === "sin" && !(p.activo && p.stock === 0)) return false;
+            if (estado === "inactivo" && p.activo) return false;
+            return true;
+        });
+        return [...filtrados].sort((a, b) => {
+            if (orden === "nombre_asc") return a.nombre.localeCompare(b.nombre, "es");
+            if (orden === "nombre_desc") return b.nombre.localeCompare(a.nombre, "es");
+            if (orden === "precio_asc") return a.precio - b.precio;
+            if (orden === "precio_desc") return b.precio - a.precio;
+            if (orden === "stock_asc") return a.stock - b.stock;
+            return b.stock - a.stock;
+        });
+    }, [productos, estado, orden]);
 
     useEffect(() => {
         setPagina(1);
@@ -202,9 +213,9 @@ function Productos() {
         setNombreMarcaNueva("");
         setPrecioTexto("");
         setStockTexto("0");
-        setCostoInicialTexto("");
         setArchivo(null);
         setPreview("");
+        setToastImagen("");
         setErrorModal(null);
     };
 
@@ -230,7 +241,6 @@ function Productos() {
         });
         setPrecioTexto(String(p.precio));
         setStockTexto(String(p.stock));
-        setCostoInicialTexto(p.costoUnitarioInicial != null ? String(p.costoUnitarioInicial) : "");
         setArchivo(null);
         setPreview(p.imagen || "");
         setErrorModal(null);
@@ -246,9 +256,6 @@ function Productos() {
         const marcaFinal = (esMarcaNueva ? nombreMarcaNueva : form.marca || "Genérico").trim();
         const precioNum = parsearNumeroSeguro(precioTexto);
         const stockNum = parsearNumeroSeguro(stockTexto);
-        const costoInicialNum = costoInicialTexto.trim()
-            ? parsearNumeroSeguro(costoInicialTexto)
-            : undefined;
 
         if (nombreLimpio.length < 2) {
             setErrorModal("Ingresa un nombre válido para el producto (mínimo 2 caracteres).");
@@ -258,17 +265,15 @@ function Productos() {
             setErrorModal("Por favor especifica una categoría válida.");
             return;
         }
-        if (precioNum <= 0) {
-            setErrorModal("Ingresa un precio válido mayor a S/ 0.00.");
-            return;
-        }
-        if (stockNum < 0) {
-            setErrorModal("El stock no puede ser negativo.");
-            return;
-        }
-        if (formId === null && stockNum > 0 && (costoInicialNum === undefined || !Number.isFinite(costoInicialNum) || costoInicialNum <= 0)) {
-            setErrorModal("Ingresa un costo unitario inicial mayor a cero cuando exista stock.");
-            return;
+        if (formId !== null) {
+            if (precioNum < 0) {
+                setErrorModal("El precio de venta no puede ser negativo.");
+                return;
+            }
+            if (stockNum < 0) {
+                setErrorModal("El stock no puede ser negativo.");
+                return;
+            }
         }
 
         setGuardando(true);
@@ -292,17 +297,16 @@ function Productos() {
             const payload = {
                 nombre: nombreLimpio,
                 categoria: categoriaFinal,
-                precio: precioNum,
-                stock: formId === null ? Math.trunc(stockNum) : undefined,
+                precio: formId === null ? 0 : precioNum,
+                stock: formId === null ? 0 : undefined,
                 imagen: imagenFinal,
                 descripcion: form.descripcion.trim(),
                 marca: marcaFinal,
                 especificaciones: form.especificaciones ?? [],
-                costoUnitarioInicial: formId === null ? costoInicialNum : undefined,
             };
 
             if (formId === null) {
-                await crearProducto(token, { ...payload, stock: Math.trunc(stockNum) });
+                await crearProducto(token, { ...payload, stock: 0 });
                 setPopupExito({
                     visible: true,
                     titulo: "¡Producto Registrado con Éxito!",
@@ -378,6 +382,14 @@ function Productos() {
                     <option value="sin">Sin stock</option>
                     <option value="inactivo">Inactivos</option>
                 </select>
+                <select className={`${selectClass} w-full sm:w-auto`} value={orden} onChange={(e) => setOrden(e.target.value as typeof orden)}>
+                    <option value="nombre_asc">Ordenar: A - Z</option>
+                    <option value="nombre_desc">Ordenar: Z - A</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="stock_asc">Stock: menor a mayor</option>
+                    <option value="stock_desc">Stock: mayor a menor</option>
+                </select>
                 <button
                     className="w-full sm:w-auto sm:ml-auto px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer transition-colors"
                     onClick={abrirNuevo}
@@ -450,7 +462,17 @@ function Productos() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
 
             {/* Modal nuevo / editar (Protegido contra clics fuera) */}
             {formId !== undefined && (
@@ -560,49 +582,33 @@ function Productos() {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div className="space-y-1">
-                                    <label className="text-xs font-semibold text-slate-500">Precio Venta (S/) *</label>
-                                    <input
-                                        className={inputClass}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        value={precioTexto}
-                                        onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
-                                        required
-                                    />
+                            {formId !== null && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1">
+                                        <label className="text-xs font-semibold text-slate-500">Precio Venta (S/)</label>
+                                        <input
+                                            className={inputClass}
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="0.00"
+                                            value={precioTexto}
+                                            onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="text-xs font-semibold text-slate-500">Stock actual</label>
+                                        <input
+                                            className={inputClass}
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="0"
+                                            readOnly
+                                            value={stockTexto}
+                                            disabled
+                                        />
+                                    </div>
                                 </div>
-                                <div className="space-y-1">
-                                    <label className="text-xs font-semibold text-slate-500">Stock {formId === null ? "inicial" : "actual"} *</label>
-                                    <input
-                                        className={inputClass}
-                                        type="text"
-                                        inputMode="numeric"
-                                        placeholder="0"
-                                        readOnly={formId !== null}
-                                        value={stockTexto}
-                                        onChange={(e) => setStockTexto(limpiarEnteroNoNegativo(e.target.value))}
-                                        required
-                                        disabled={formId !== null}
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <label className="text-xs font-semibold text-slate-500">Costo unitario inicial (S/)</label>
-                                    <input
-                                        className={inputClass}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        readOnly={formId !== null}
-                                        value={costoInicialTexto}
-                                        onChange={(e) => setCostoInicialTexto(limpiarDecimal(e.target.value))}
-                                    />
-                                    <p className="text-[10px] text-slate-400">
-                                        No es el precio de venta; valoriza el inventario inicial en el Kardex.
-                                    </p>
-                                </div>
-                            </div>
+                            )}
 
                             {/* Carga de Imagen a Cloudinary */}
                             <div className="space-y-1.5 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30">
@@ -613,10 +619,33 @@ function Productos() {
                                     <input
                                         type="file"
                                         accept="image/*"
-                                        onChange={(e) => {
+                                        onChange={async (e) => {
                                             const f = e.target.files?.[0] ?? null;
-                                            setArchivo(f);
-                                            setPreview(f ? URL.createObjectURL(f) : "");
+                                            if (!f) {
+                                                setArchivo(null);
+                                                setPreview("");
+                                                return;
+                                            }
+                                            setPreview(URL.createObjectURL(f));
+                                            if (!token) {
+                                                setArchivo(f);
+                                                return;
+                                            }
+                                            setSubiendo(true);
+                                            setErrorModal(null);
+                                            setToastImagen("");
+                                            try {
+                                                const subida = await subirImagen(token, f);
+                                                setForm((prev) => ({ ...prev, imagen: subida.url }));
+                                                setArchivo(null);
+                                                setToastImagen("✓ La imagen se subió con éxito");
+                                                setTimeout(() => setToastImagen(""), 4000);
+                                            } catch (err) {
+                                                setArchivo(f);
+                                                setErrorModal(err instanceof Error ? err.message : "No se pudo subir la imagen a Cloudinary.");
+                                            } finally {
+                                                setSubiendo(false);
+                                            }
                                         }}
                                         className="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
                                         disabled={subiendo}
@@ -640,7 +669,7 @@ function Productos() {
                                                 {archivo ? archivo.name : "Imagen del producto"}
                                             </span>
                                             <span className="text-[11px] text-emerald-600 font-medium">
-                                                ✓ Lista para subida y almacenamiento
+                                                {subiendo ? "Subiendo a Cloudinary..." : form.imagen ? "✓ Imagen subida con éxito a Cloudinary" : "✓ Lista para subida"}
                                             </span>
                                         </div>
                                         <button
@@ -729,6 +758,12 @@ function Productos() {
                             Aceptar
                         </button>
                     </div>
+                </div>
+            )}
+
+            {toastImagen && (
+                <div className="fixed top-5 left-1/2 -translate-x-1/2 !m-0 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-top-2">
+                    {toastImagen}
                 </div>
             )}
         </div>

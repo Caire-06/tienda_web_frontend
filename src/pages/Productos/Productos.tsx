@@ -84,6 +84,7 @@ function Productos() {
     const [precioMinTexto, setPrecioMinTexto] = useState("");
     const [precioMaxTexto, setPrecioMaxTexto] = useState("");
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -110,7 +111,7 @@ function Productos() {
         listarProductosPaginado(
             token,
             pagina,
-            REGISTROS_POR_PAGINA,
+            porPagina,
             categoria !== FILTRO_TODOS ? categoria : undefined,
             busqueda
         )
@@ -124,7 +125,7 @@ function Productos() {
             .catch(() => { if (activo) setBackendProductos([]); })
             .finally(() => { if (activo) setCargando(false); });
         return () => { activo = false; };
-    }, [token, pagina, categoria, busqueda]);
+    }, [token, pagina, porPagina, categoria, busqueda]);
 
     const productos: ProductoInv[] = backendProductos;
     const nombresCategorias = [FILTRO_TODOS, ...CATEGORIAS.map((c) => c.nombre)];
@@ -913,7 +914,12 @@ function Productos() {
                                         paginaActual={pagina}
                                         totalPaginas={totalPaginas}
                                         totalRegistros={totalRegistros}
+                                        porPagina={porPagina}
                                         onCambiar={setPagina}
+                                        onCambiarPorPagina={(n) => {
+                                            setPorPagina(n);
+                                            setPagina(1);
+                                        }}
                                     />
                                 </div>
                             </div>

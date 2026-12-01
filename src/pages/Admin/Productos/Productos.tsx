@@ -14,7 +14,6 @@ import { EditorEspecificaciones } from "../../../components/EditorEspecificacion
 import { generarEspecificacionesPorDefecto } from "../../../data/plantillasEspecificaciones";
 import {
     limpiarDecimal,
-    limpiarEnteroNoNegativo,
     parsearNumeroSeguro,
 } from "../../../utils/validaciones";
 
@@ -112,6 +111,7 @@ function Productos() {
     const [archivoImagen, setArchivoImagen] = useState<File | null>(null);
     const [previewImagen, setPreviewImagen] = useState<string>("");
     const [subiendoImagen, setSubiendoImagen] = useState(false);
+    const [toastImagen, setToastImagen] = useState("");
 
     // Modal Crear / Editar
     const [modalAbierto, setModalAbierto] = useState(false);
@@ -119,7 +119,6 @@ function Productos() {
     const [guardando, setGuardando] = useState(false);
     const [precioTexto, setPrecioTexto] = useState("");
     const [stockTexto, setStockTexto] = useState("0");
-    const [costoInicialTexto, setCostoInicialTexto] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
 
     // Pop up de Confirmación de Registro Exitoso
@@ -131,6 +130,8 @@ function Productos() {
     } | null>(null);
 
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc" | "precio_asc" | "precio_desc" | "stock_asc" | "stock_desc">("nombre_asc");
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -156,12 +157,12 @@ function Productos() {
         especificaciones: [],
     });
 
-    const cargar = async (p: number = pagina) => {
+    const cargar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         setCargando(true);
         setError(null);
         try {
-            const res = await listarProductosPaginado(token, p, REGISTROS_POR_PAGINA, filtroCategoria, busqueda);
+            const res = await listarProductosPaginado(token, p, lim, filtroCategoria, busqueda);
             setProductos(res.contenido);
             setTotalPaginas(res.totalPaginas);
             setTotalRegistros(res.totalElementos);
@@ -173,9 +174,9 @@ function Productos() {
     };
 
     useEffect(() => {
-        cargar(pagina);
+        cargar(pagina, porPagina);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, pagina, filtroCategoria, busqueda]);
+    }, [token, pagina, porPagina, filtroCategoria, busqueda]);
 
     const abrirCrear = () => {
         setModoEdicion(false);
@@ -199,7 +200,6 @@ function Productos() {
         setPreviewImagen("");
         setPrecioTexto("");
         setStockTexto("0");
-        setCostoInicialTexto("");
         setErrorModal(null);
         setModalAbierto(true);
     };
@@ -239,17 +239,39 @@ function Productos() {
         setPreviewImagen(p.imagen || "");
         setPrecioTexto(String(p.precio));
         setStockTexto(String(p.stock));
-        setCostoInicialTexto(p.costoUnitarioInicial != null ? String(p.costoUnitarioInicial) : "");
         setErrorModal(null);
         setModalAbierto(true);
     };
 
-    // Selección de archivo y previsualización inmediata
-    const handleArchivoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Selección de archivo, previsualización y subida inmediata a Cloudinary
+    const handleArchivoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
+        if (!file) return;
+        setPreviewImagen(URL.createObjectURL(file));
+        if (!token) {
             setArchivoImagen(file);
-            setPreviewImagen(URL.createObjectURL(file));
+            return;
+        }
+        setSubiendoImagen(true);
+        setErrorModal(null);
+        setToastImagen("");
+        try {
+            const resCloudinary = await subirImagen(token, file);
+            if (resCloudinary.url) {
+                setForm((prev) => ({ ...prev, imagen: resCloudinary.url }));
+                setArchivoImagen(null);
+                setToastImagen("✓ La imagen se subió con éxito");
+                setTimeout(() => setToastImagen(""), 4000);
+            }
+        } catch (cloudErr) {
+            setArchivoImagen(file);
+            setErrorModal(
+                cloudErr instanceof Error
+                    ? `Error al subir imagen a Cloudinary: ${cloudErr.message}`
+                    : "Error al subir imagen a Cloudinary."
+            );
+        } finally {
+            setSubiendoImagen(false);
         }
     };
 
@@ -261,9 +283,6 @@ function Productos() {
         const nombreLimpio = form.nombre.trim();
         const precioNum = parsearNumeroSeguro(precioTexto);
         const stockNum = parsearNumeroSeguro(stockTexto);
-        const costoInicialNum = costoInicialTexto.trim()
-            ? parsearNumeroSeguro(costoInicialTexto)
-            : undefined;
 
         // Resolver categoría final (si eligió crear una nueva)
         let categoriaFinal = form.categoria;
@@ -297,17 +316,15 @@ function Productos() {
             setErrorModal("El nombre del producto debe tener al menos 2 caracteres.");
             return;
         }
-        if (precioNum <= 0) {
-            setErrorModal("Ingresa un precio de venta válido mayor a S/ 0.00.");
-            return;
-        }
-        if (stockNum < 0) {
-            setErrorModal("El stock físico no puede ser negativo.");
-            return;
-        }
-        if (!modoEdicion && stockNum > 0 && (costoInicialNum === undefined || !Number.isFinite(costoInicialNum) || costoInicialNum <= 0)) {
-            setErrorModal("Ingresa un costo unitario inicial mayor a cero cuando exista stock.");
-            return;
+        if (modoEdicion) {
+            if (precioNum < 0) {
+                setErrorModal("El precio de venta no puede ser negativo.");
+                return;
+            }
+            if (stockNum < 0) {
+                setErrorModal("El stock físico no puede ser negativo.");
+                return;
+            }
         }
 
         setGuardando(true);
@@ -355,13 +372,12 @@ function Productos() {
                 const creado = await crearProducto(token, {
                     nombre: nombreLimpio,
                     categoria: categoriaFinal,
-                    precio: precioNum,
-                    stock: Math.trunc(stockNum),
+                    precio: 0,
+                    stock: 0,
                     imagen: urlImagenFinal,
                     descripcion: form.descripcion.trim(),
                     marca: marcaFinal,
                     especificaciones: form.especificaciones,
-                    costoUnitarioInicial: costoInicialNum,
                 });
                 setProductos((prev) => [creado, ...prev]);
                 setModalAbierto(false);
@@ -393,10 +409,20 @@ function Productos() {
     const estadoDe = (stock: number, activo: boolean) =>
         !activo ? "Inactivo" : stock === 0 ? "Sin stock" : stock < 10 ? "Stock bajo" : "Disponible";
 
-    const visibles = productos.filter((p) => {
-        if (filtroEstado !== "Todos" && estadoDe(p.stock, p.activo) !== filtroEstado) return false;
-        return true;
-    });
+    const visibles = useMemo(() => {
+        const filtrados = productos.filter((p) => {
+            if (filtroEstado !== "Todos" && estadoDe(p.stock, p.activo) !== filtroEstado) return false;
+            return true;
+        });
+        return [...filtrados].sort((a, b) => {
+            if (orden === "nombre_asc") return a.nombre.localeCompare(b.nombre, "es");
+            if (orden === "nombre_desc") return b.nombre.localeCompare(a.nombre, "es");
+            if (orden === "precio_asc") return a.precio - b.precio;
+            if (orden === "precio_desc") return b.precio - a.precio;
+            if (orden === "stock_asc") return a.stock - b.stock;
+            return b.stock - a.stock;
+        });
+    }, [productos, filtroEstado, orden]);
 
     useEffect(() => {
         setPagina(1);
@@ -466,6 +492,18 @@ function Productos() {
                     <option value="Stock bajo">Stock bajo (&lt;10)</option>
                     <option value="Sin stock">Sin stock (0)</option>
                     <option value="Inactivo">Inactivo</option>
+                </select>
+                <select
+                    className={`${selectClass} w-full sm:w-auto`}
+                    value={orden}
+                    onChange={(e) => setOrden(e.target.value as typeof orden)}
+                >
+                    <option value="nombre_asc">Ordenar: A - Z</option>
+                    <option value="nombre_desc">Ordenar: Z - A</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="stock_asc">Stock: menor a mayor</option>
+                    <option value="stock_desc">Stock: mayor a menor</option>
                 </select>
             </div>
 
@@ -569,7 +607,17 @@ function Productos() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
 
             {/* Modal CRUD: Crear o Editar Producto (Protegido contra clics accidentales fuera) */}
             {modalAbierto && (
@@ -682,54 +730,37 @@ function Productos() {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Precio Venta (S/) *
-                                    </label>
-                                    <input
-                                        required
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        value={precioTexto}
-                                        onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
-                                    />
+                            {modoEdicion && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                            Precio Venta (S/)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="0.00"
+                                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                            value={precioTexto}
+                                            onChange={(e) => setPrecioTexto(limpiarDecimal(e.target.value))}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                            Stock Físico
+                                        </label>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="0"
+                                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                            readOnly
+                                            disabled
+                                            value={stockTexto}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Stock Físico *
-                                    </label>
-                                    <input
-                                        required
-                                        type="text"
-                                        inputMode="numeric"
-                                        placeholder="0"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        readOnly={modoEdicion}
-                                        value={stockTexto}
-                                        onChange={(e) => setStockTexto(limpiarEnteroNoNegativo(e.target.value))}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                                        Costo unitario inicial (S/)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="0.00"
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                                        readOnly={modoEdicion}
-                                        value={costoInicialTexto}
-                                        onChange={(e) => setCostoInicialTexto(limpiarDecimal(e.target.value))}
-                                    />
-                                    <p className="mt-1 text-[10px] text-slate-400">
-                                        No es el precio de venta; valoriza el inventario inicial en el Kardex.
-                                    </p>
-                                </div>
-                            </div>
+                            )}
 
                             {/* Carga de Imagen a Cloudinary con Vista Previa */}
                             <div className="space-y-1.5 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30">
@@ -762,7 +793,7 @@ function Productos() {
                                                 {archivoImagen ? archivoImagen.name : "Imagen del producto"}
                                             </span>
                                             <span className="text-[11px] text-emerald-600 font-medium">
-                                                ✓ Lista para subida y almacenamiento en la nube
+                                                {subiendoImagen ? "Subiendo a Cloudinary..." : form.imagen ? "✓ Imagen subida con éxito a Cloudinary" : "✓ Lista para subida"}
                                             </span>
                                         </div>
                                         <button
@@ -858,6 +889,12 @@ function Productos() {
                             Aceptar
                         </button>
                     </div>
+                </div>
+            )}
+
+            {toastImagen && (
+                <div className="fixed top-5 left-1/2 -translate-x-1/2 !m-0 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-top-2">
+                    {toastImagen}
                 </div>
             )}
         </div>

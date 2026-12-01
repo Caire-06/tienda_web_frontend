@@ -3,8 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../../context/AuthContext";
 import { listarMovimientos } from "../../../services/kardexApi";
 import type { Movimiento } from "../../../context/InventarioContext";
-
-const REGISTROS_POR_PAGINA = 8;
+import { Paginacion, REGISTROS_POR_PAGINA } from "../../../components/Paginacion/Paginacion";
 
 function fechaCorta(iso: string) {
     const d = new Date(iso);
@@ -41,6 +40,8 @@ function Kardex() {
     const [desde, setDesde] = useState("");
     const [hasta, setHasta] = useState("");
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"fecha_desc" | "fecha_asc" | "producto_asc" | "producto_desc" | "stock_desc" | "stock_asc">("fecha_desc");
 
     const aplicarFiltros = async () => {
         if (!token) return;
@@ -71,13 +72,23 @@ function Kardex() {
     );
 
     // Los filtros se aplican sobre el histórico completo, no solo sobre la página visible.
-    const filtrados = useMemo(() => movimientos.filter((m) => {
-        if (producto !== "Todos" && String(m.productoId) !== producto) return false;
-        if (tipo !== "Todos" && m.tipo !== tipo) return false;
-        if (desde && diaISO(m.fecha) < desde) return false;
-        if (hasta && diaISO(m.fecha) > hasta) return false;
-        return true;
-    }), [movimientos, producto, tipo, desde, hasta]);
+    const filtrados = useMemo(() => {
+        const lista = movimientos.filter((m) => {
+            if (producto !== "Todos" && String(m.productoId) !== producto) return false;
+            if (tipo !== "Todos" && m.tipo !== tipo) return false;
+            if (desde && diaISO(m.fecha) < desde) return false;
+            if (hasta && diaISO(m.fecha) > hasta) return false;
+            return true;
+        });
+        if (orden === "fecha_desc") return lista;
+        return [...lista].sort((a, b) => {
+            if (orden === "fecha_asc") return a.fecha.localeCompare(b.fecha);
+            if (orden === "producto_asc") return a.producto.localeCompare(b.producto, "es");
+            if (orden === "producto_desc") return b.producto.localeCompare(a.producto, "es");
+            if (orden === "stock_asc") return (a.stockNuevo ?? 0) - (b.stockNuevo ?? 0);
+            return (b.stockNuevo ?? 0) - (a.stockNuevo ?? 0);
+        });
+    }, [movimientos, producto, tipo, desde, hasta, orden]);
 
     const cambiarFiltro = (setter: (valor: string) => void, valor: string) => {
         setter(valor);
@@ -92,11 +103,11 @@ function Kardex() {
         setPagina(1);
     };
 
-    const totalPaginas = Math.max(1, Math.ceil(filtrados.length / REGISTROS_POR_PAGINA));
+    const totalPaginas = Math.max(1, Math.ceil(filtrados.length / porPagina));
     const paginaActual = Math.min(pagina, totalPaginas);
     const visibles = filtrados.slice(
-        (paginaActual - 1) * REGISTROS_POR_PAGINA,
-        paginaActual * REGISTROS_POR_PAGINA
+        (paginaActual - 1) * porPagina,
+        paginaActual * porPagina
     );
 
     // Saldos reales por producto, sin excluir movimientos por tipo.
@@ -407,42 +418,33 @@ function Kardex() {
             </div>
 
             {/* Paginación */}
-            {filtrados.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 pt-2">
-                    <span>
-                        Página {paginaActual} de {totalPaginas} · {filtrados.length} de {periodo.length} movimientos
-                    </span>
-                    <div className="flex gap-1">
-                        <button
-                            className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800"
-                            disabled={paginaActual === 1}
-                            onClick={() => setPagina(paginaActual - 1)}
-                        >
-                            ‹
-                        </button>
-                        {Array.from({ length: totalPaginas }, (_, i) => i + 1).map((n) => (
-                            <button
-                                key={n}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                                    n === paginaActual
-                                        ? "bg-emerald-600 text-white"
-                                        : "border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                }`}
-                                onClick={() => setPagina(n)}
-                            >
-                                {n}
-                            </button>
-                        ))}
-                        <button
-                            className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800"
-                            disabled={paginaActual === totalPaginas}
-                            onClick={() => setPagina(paginaActual + 1)}
-                        >
-                            ›
-                        </button>
-                    </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <select
+                    value={orden}
+                    onChange={(e) => { setOrden(e.target.value as typeof orden); setPagina(1); }}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                    <option value="fecha_desc">Ordenar: Más recientes</option>
+                    <option value="fecha_asc">Ordenar: Más antiguos</option>
+                    <option value="producto_asc">Producto: A - Z</option>
+                    <option value="producto_desc">Producto: Z - A</option>
+                    <option value="stock_desc">Stock: mayor a menor</option>
+                    <option value="stock_asc">Stock: menor a mayor</option>
+                </select>
+                <div className="flex-1">
+                    <Paginacion
+                        paginaActual={paginaActual}
+                        totalPaginas={totalPaginas}
+                        totalRegistros={filtrados.length}
+                        porPagina={porPagina}
+                        onCambiar={setPagina}
+                        onCambiarPorPagina={(n) => {
+                            setPorPagina(n);
+                            setPagina(1);
+                        }}
+                    />
                 </div>
-            )}
+            </div>
 
         </div>
     );

@@ -53,6 +53,8 @@ function Proveedores() {
     const [errorForm, setErrorForm] = useState("");
     const [ok, setOk] = useState("");
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc">("nombre_asc");
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -60,10 +62,10 @@ function Proveedores() {
     const [consultandoRuc, setConsultandoRuc] = useState(false);
     const [infoSunat, setInfoSunat] = useState<ResultadoRUC | null>(null);
 
-    const refrescar = async (p: number = pagina) => {
+    const refrescar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         try {
-            const res = await listarProveedoresPaginado(token, p, REGISTROS_POR_PAGINA);
+            const res = await listarProveedoresPaginado(token, p, lim);
             setProveedores(res.contenido);
             setTotalPaginas(res.totalPaginas);
             setTotalRegistros(res.totalElementos);
@@ -76,9 +78,9 @@ function Proveedores() {
     };
 
     useEffect(() => {
-        refrescar(pagina);
+        refrescar(pagina, porPagina);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, pagina]);
+    }, [token, pagina, porPagina]);
 
     // Consulta automática a SUNAT por RUC
     const ejecutarConsultaRuc = async (valorRuc: string) => {
@@ -225,7 +227,11 @@ function Proveedores() {
         setTimeout(() => setOk(""), 6000);
     };
 
-    const visiblesProveedores = proveedores;
+    const visiblesProveedores = [...proveedores].sort((a, b) =>
+        orden === "nombre_asc"
+            ? a.nombre.localeCompare(b.nombre, "es")
+            : b.nombre.localeCompare(a.nombre, "es")
+    );
 
     const inputClass =
         "w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500";
@@ -458,9 +464,19 @@ function Proveedores() {
 
             {/* Listado de proveedores registrados */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-                <h2 className="text-base font-black text-slate-900 dark:text-white">
-                    Catálogo de Proveedores ({totalRegistros})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-black text-slate-900 dark:text-white">
+                        Catálogo de Proveedores ({totalRegistros})
+                    </h2>
+                    <select
+                        value={orden}
+                        onChange={(e) => setOrden(e.target.value as typeof orden)}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                        <option value="nombre_asc">Ordenar: A - Z</option>
+                        <option value="nombre_desc">Ordenar: Z - A</option>
+                    </select>
+                </div>
                 <div className="mt-4 space-y-3">
                     {cargando ? (
                         <p className="text-sm text-slate-500">Cargando proveedores...</p>
@@ -529,7 +545,12 @@ function Proveedores() {
                         paginaActual={pagina}
                         totalPaginas={totalPaginas}
                         totalRegistros={totalRegistros}
+                        porPagina={porPagina}
                         onCambiar={setPagina}
+                        onCambiarPorPagina={(n) => {
+                            setPorPagina(n);
+                            setPagina(1);
+                        }}
                     />
                 </div>
             </div>

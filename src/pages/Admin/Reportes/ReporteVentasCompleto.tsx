@@ -463,7 +463,10 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         <button
                             key={d.id}
                             type="button"
-                            onClick={() => setDimension(d.id)}
+                            onClick={() => {
+                                setDimension(d.id);
+                                if (d.id !== "producto") setFiltroProductoId("");
+                            }}
                             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                 dimension === d.id
                                     ? "bg-blue-600 text-white shadow-xs"
@@ -572,7 +575,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                 </div>
 
                 <div className="flex flex-wrap items-end gap-3 pt-1">
-                    {esVistaProducto && productos.length > 0 && (
+                    {dimension === "producto" && productos.length > 0 && (
                         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex-1 min-w-[220px]">
                             Producto específico
                             <select className={`${campoClass} mt-1`} value={filtroProductoId} onChange={(e) => setFiltroProductoId(e.target.value)}>

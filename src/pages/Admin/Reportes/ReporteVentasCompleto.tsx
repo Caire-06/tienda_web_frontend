@@ -7,24 +7,12 @@ import { formatoImporte } from "../../../utils/formatoImporte";
 import { Paginacion } from "../../../components/Paginacion/Paginacion";
 import type { Movimiento } from "../../../context/InventarioContext";
 
-export type SubReporteVentas =
-    | "ventasPeriodo"
-    | "porAgrupacion"
-    | "porUsuario"
-    | "porCliente"
-    | "porProducto"
-    | "porCategoria"
-    | "masVendidos"
-    | "menosVendidos"
-    | "porFormaPago"
-    | "anuladas"
-    | "pendientesPago"
-    | "ingresosPeriodo"
-    | "ticketPromedio"
-    | "rentabilidad"
-    | "evolucion";
-
+type DimensionVentas = "periodo" | "producto" | "categoria" | "pago" | "actor";
 type GrupoTemporal = "dia" | "semana" | "mes" | "anio";
+type SituacionPedido = "validas" | "pagadas" | "pendientes" | "anuladas" | "todas";
+type MetricaPeriodo = "ventas" | "ticket" | "evolucion";
+type OrdenProducto = "mas_vendidos" | "menos_vendidos" | "ingresos" | "rentabilidad";
+type TipoActor = "cliente" | "usuario";
 
 interface ItemPedidoRep {
     id: number;
@@ -60,22 +48,12 @@ interface ProductoRep {
     activo?: boolean;
 }
 
-const CATALOGO_REPORTES: { id: SubReporteVentas; titulo: string; descripcion: string }[] = [
-    { id: "ventasPeriodo", titulo: "1. Ventas por período", descripcion: "Pedidos e importes vendidos dentro del rango de fechas filtrado." },
-    { id: "porAgrupacion", titulo: "2. Ventas por día, semana, mes y año", descripcion: "Distribución comparativa según la agrupación temporal elegida." },
-    { id: "porUsuario", titulo: "3. Ventas por usuario / vendedor", descripcion: "Atribución por operador que confirmó el pago o canal autoservicio web." },
-    { id: "porCliente", titulo: "4. Ventas por cliente", descripcion: "Ranking de clientes por volumen facturado y cantidad de pedidos." },
-    { id: "porProducto", titulo: "5. Ventas por producto", descripcion: "Unidades e ingresos generados por cada producto vendido." },
-    { id: "porCategoria", titulo: "6. Ventas por categoría", descripcion: "Participación de cada categoría en las ventas del período." },
-    { id: "masVendidos", titulo: "7. Productos más vendidos", descripcion: "Top de productos con mayor rotación en unidades vendidas." },
-    { id: "menosVendidos", titulo: "8. Productos menos vendidos", descripcion: "Productos activos con menor salida (incluye productos con 0 ventas)." },
-    { id: "porFormaPago", titulo: "9. Ventas por forma de pago", descripcion: "Distribución de pedidos e ingresos según el método de pago." },
-    { id: "anuladas", titulo: "10. Ventas anuladas / canceladas", descripcion: "Pedidos cancelados, anulados o con pago rechazado en el período." },
-    { id: "pendientesPago", titulo: "11. Ventas pendientes de pago", descripcion: "Pedidos pendientes de pago o con comprobante por verificar." },
-    { id: "ingresosPeriodo", titulo: "12. Ingresos por período", descripcion: "Flujo de ingresos efectivamente pagados agrupados por período." },
-    { id: "ticketPromedio", titulo: "13. Ticket promedio", descripcion: "Evolución del importe promedio por pedido en el período." },
-    { id: "rentabilidad", titulo: "14. Rentabilidad por producto", descripcion: "Ingresos vs. costo promedio ponderado del Kardex (utilidad y margen %)." },
-    { id: "evolucion", titulo: "15. Evolución de ventas", descripcion: "Tendencia cronológica e ingresos acumulados del período." },
+const DIMENSIONES: { id: DimensionVentas; label: string }[] = [
+    { id: "periodo", label: "Por Período y Evolución" },
+    { id: "producto", label: "Productos y Rentabilidad" },
+    { id: "categoria", label: "Por Categoría" },
+    { id: "pago", label: "Por Forma de Pago" },
+    { id: "actor", label: "Clientes y Vendedores" },
 ];
 
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
@@ -122,7 +100,7 @@ function GraficoECharts({ opciones }: { opciones: echarts.EChartsOption }) {
 }
 
 export default function ReporteVentasCompleto({ token }: { token: string | null | undefined }) {
-    const [subReporte, setSubReporte] = useState<SubReporteVentas>("ventasPeriodo");
+    const [dimension, setDimension] = useState<DimensionVentas>("periodo");
     const [pedidos, setPedidos] = useState<PedidoRep[]>([]);
     const [productos, setProductos] = useState<ProductoRep[]>([]);
     const [movs, setMovs] = useState<Movimiento[]>([]);
@@ -130,18 +108,22 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
     const [error, setError] = useState("");
     const [revision, setRevision] = useState(0);
 
-    // Filtros
+    // Filtros comunes
     const [desde, setDesde] = useState(inicioMes);
     const [hasta, setHasta] = useState(hoy);
-    const [grupo, setGrupo] = useState<GrupoTemporal>("dia");
-    const [filtroEstado, setFiltroEstado] = useState("Todos");
-    const [filtroEstadoPago, setFiltroEstadoPago] = useState("Todos");
+    const [situacion, setSituacion] = useState<SituacionPedido>("validas");
     const [filtroMetodoPago, setFiltroMetodoPago] = useState("Todos");
     const [filtroCategoria, setFiltroCategoria] = useState("Todas");
     const [filtroProductoId, setFiltroProductoId] = useState("");
-    const [busquedaCliente, setBusquedaCliente] = useState("");
+    const [busqueda, setBusqueda] = useState("");
 
-    // Paginación de la tabla de resultados (5, 10, 15)
+    // Filtros específicos por dimensión
+    const [grupo, setGrupo] = useState<GrupoTemporal>("dia");
+    const [metricaPeriodo, setMetricaPeriodo] = useState<MetricaPeriodo>("ventas");
+    const [ordenProducto, setOrdenProducto] = useState<OrdenProducto>("mas_vendidos");
+    const [tipoActor, setTipoActor] = useState<TipoActor>("cliente");
+
+    // Paginación (5, 10, 15)
     const [pagina, setPagina] = useState(1);
     const [porPagina, setPorPagina] = useState(10);
 
@@ -178,7 +160,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
 
     useEffect(() => {
         setPagina(1);
-    }, [subReporte, desde, hasta, grupo, filtroEstado, filtroEstadoPago, filtroMetodoPago, filtroCategoria, filtroProductoId, busquedaCliente]);
+    }, [dimension, desde, hasta, situacion, filtroMetodoPago, filtroCategoria, filtroProductoId, busqueda, grupo, metricaPeriodo, ordenProducto, tipoActor]);
 
     const categorias = useMemo(
         () => [...new Set(productos.map((p) => p.categoria || "Sin categoría"))].sort(),
@@ -186,14 +168,6 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
     );
     const metodosPago = useMemo(
         () => [...new Set(pedidos.map((p) => p.metodoPago).filter(Boolean))].sort(),
-        [pedidos]
-    );
-    const estadosPedido = useMemo(
-        () => [...new Set(pedidos.map((p) => p.estado).filter(Boolean))].sort(),
-        [pedidos]
-    );
-    const estadosPago = useMemo(
-        () => [...new Set(pedidos.map((p) => p.estadoPago).filter(Boolean))].sort(),
         [pedidos]
     );
 
@@ -216,37 +190,6 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
 
     const invalido = !desde || !hasta || desde > hasta || hasta > hoy();
 
-    // Pedidos filtrados por criterios comunes
-    const pedidosFiltrados = useMemo(() => {
-        const cliQuery = busquedaCliente.trim().toLowerCase();
-        return pedidos
-            .filter((p) => {
-                const dia = (p.fecha || "").slice(0, 10);
-                if (!/^\d{4}-\d{2}-\d{2}/.test(dia)) return false;
-                if (dia < desde || dia > hasta) return false;
-                if (filtroEstado !== "Todos" && p.estado !== filtroEstado) return false;
-                if (filtroEstadoPago !== "Todos" && p.estadoPago !== filtroEstadoPago) return false;
-                if (filtroMetodoPago !== "Todos" && p.metodoPago !== filtroMetodoPago) return false;
-                if (cliQuery) {
-                    const textoCli = `${p.cliente || ""} ${p.comprobante?.nombreRazonSocial || ""} ${p.numero || ""}`.toLowerCase();
-                    if (!textoCli.includes(cliQuery)) return false;
-                }
-                if (filtroCategoria !== "Todas" || filtroProductoId) {
-                    const items = p.items ?? [];
-                    const coincideItem = items.some((it) => {
-                        const prod = productoPorId.get(Number(it.id));
-                        const cat = prod?.categoria || "Sin categoría";
-                        if (filtroCategoria !== "Todas" && cat !== filtroCategoria) return false;
-                        if (filtroProductoId && String(it.id) !== filtroProductoId) return false;
-                        return true;
-                    });
-                    if (!coincideItem) return false;
-                }
-                return true;
-            })
-            .sort((a, b) => a.fecha.localeCompare(b.fecha));
-    }, [pedidos, desde, hasta, filtroEstado, filtroEstadoPago, filtroMetodoPago, busquedaCliente, filtroCategoria, filtroProductoId, productoPorId]);
-
     const esAnulado = (p: PedidoRep) => {
         const est = (p.estado || "").toLowerCase();
         const pag = (p.estadoPago || "").toLowerCase();
@@ -258,35 +201,47 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
         return !esAnulado(p) && (pag.includes("pend") || pag.includes("verif"));
     };
 
-    const esPagadoValido = (p: PedidoRep) => {
-        const pag = (p.estadoPago || "").toLowerCase();
-        return !esAnulado(p) && pag === "pagado";
-    };
+    const esPagado = (p: PedidoRep) => !esAnulado(p) && (p.estadoPago || "").toLowerCase() === "pagado";
 
-    // Construcción dinámica del reporte activo: KPIs, Opciones ECharts, Columnas y Filas
+    const pedidosFiltrados = useMemo(() => {
+        const q = busqueda.trim().toLowerCase();
+        return pedidos
+            .filter((p) => {
+                const dia = (p.fecha || "").slice(0, 10);
+                if (!/^\d{4}-\d{2}-\d{2}/.test(dia)) return false;
+                if (dia < desde || dia > hasta) return false;
+                if (situacion === "validas" && esAnulado(p)) return false;
+                if (situacion === "pagadas" && !esPagado(p)) return false;
+                if (situacion === "pendientes" && !esPendientePago(p)) return false;
+                if (situacion === "anuladas" && !esAnulado(p)) return false;
+                if (filtroMetodoPago !== "Todos" && p.metodoPago !== filtroMetodoPago) return false;
+                if (q) {
+                    const texto = `${p.cliente || ""} ${p.comprobante?.nombreRazonSocial || ""} ${p.usuarioConfirmoPago || ""} ${p.numero || ""}`.toLowerCase();
+                    if (!texto.includes(q)) return false;
+                }
+                if (filtroCategoria !== "Todas" || filtroProductoId) {
+                    const items = p.items ?? [];
+                    const coincide = items.some((it) => {
+                        const prod = productoPorId.get(Number(it.id));
+                        const cat = prod?.categoria || "Sin categoría";
+                        if (filtroCategoria !== "Todas" && cat !== filtroCategoria) return false;
+                        if (filtroProductoId && String(it.id) !== filtroProductoId) return false;
+                        return true;
+                    });
+                    if (!coincide) return false;
+                }
+                return true;
+            })
+            .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    }, [pedidos, desde, hasta, situacion, filtroMetodoPago, busqueda, filtroCategoria, filtroProductoId, productoPorId]);
+
     const reporte = useMemo(() => {
-        const validos = pedidosFiltrados.filter((p) => !esAnulado(p));
-        const pagados = pedidosFiltrados.filter(esPagadoValido);
-        const anulados = pedidosFiltrados.filter(esAnulado);
-        const pendientes = pedidosFiltrados.filter(esPendientePago);
+        const totalMonto = pedidosFiltrados.reduce((s, p) => s + Number(p.total || 0), 0);
+        const ticketGlobal = pedidosFiltrados.length ? totalMonto / pedidosFiltrados.length : 0;
 
-        // Helper para agrupar pedidos por período
-        const agruparPeriodos = (lista: PedidoRep[]) => {
-            const mapa = new Map<string, { periodo: string; pedidos: number; total: number }>();
-            for (const p of lista) {
-                const k = periodoDe(p.fecha, grupo);
-                const acc = mapa.get(k) ?? { periodo: k, pedidos: 0, total: 0 };
-                acc.pedidos += 1;
-                acc.total += Number(p.total || 0);
-                mapa.set(k, acc);
-            }
-            return [...mapa.values()].sort((a, b) => a.periodo.localeCompare(b.periodo));
-        };
-
-        // Helper para desglosar por producto (respetando filtros de categoría/producto)
-        const desglosarProductos = (lista: PedidoRep[]) => {
+        const desglosarProductos = () => {
             const mapa = new Map<number, { id: number; nombre: string; categoria: string; unidades: number; ingresos: number; costoUnit: number }>();
-            for (const p of lista) {
+            for (const p of pedidosFiltrados) {
                 for (const it of p.items ?? []) {
                     const id = Number(it.id);
                     const prod = productoPorId.get(id);
@@ -309,223 +264,172 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             return [...mapa.values()];
         };
 
-        const totalValidos = validos.reduce((s, p) => s + Number(p.total || 0), 0);
-        const totalPagados = pagados.reduce((s, p) => s + Number(p.total || 0), 0);
-        const ticketGlobal = validos.length ? totalValidos / validos.length : 0;
-
         let headers: string[] = [];
         let rows: (string | number)[][] = [];
         let kpis: { label: string; valor: string }[] = [];
         let chartTitulo = "";
         let chartOption: echarts.EChartsOption = {};
 
-        if (subReporte === "ventasPeriodo" || subReporte === "porAgrupacion") {
-            const per = agruparPeriodos(validos);
+        if (dimension === "periodo") {
+            const mapa = new Map<string, { periodo: string; pedidos: number; total: number }>();
+            for (const p of pedidosFiltrados) {
+                const k = periodoDe(p.fecha, grupo);
+                const acc = mapa.get(k) ?? { periodo: k, pedidos: 0, total: 0 };
+                acc.pedidos += 1;
+                acc.total += Number(p.total || 0);
+                mapa.set(k, acc);
+            }
+            let acum = 0;
+            const lista = [...mapa.values()]
+                .sort((a, b) => a.periodo.localeCompare(b.periodo))
+                .map((x) => {
+                    acum += x.total;
+                    return { ...x, ticket: x.pedidos ? x.total / x.pedidos : 0, acumulado: acum };
+                });
+
             kpis = [
-                { label: "Ventas del período", valor: importe(totalValidos) },
-                { label: "Pedidos válidos", valor: `${validos.length}` },
+                { label: situacion === "pagadas" ? "Ingresos cobrados" : situacion === "anuladas" ? "Importe anulado" : situacion === "pendientes" ? "Por cobrar" : "Ventas del período", valor: importe(totalMonto) },
+                { label: "N° Pedidos", valor: `${pedidosFiltrados.length}` },
                 { label: "Ticket promedio", valor: importe(ticketGlobal) },
             ];
-            chartTitulo = subReporte === "ventasPeriodo" ? "Ventas por período (S/)" : `Comparativo por ${grupo}`;
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
-                xAxis: { type: "category", data: per.map((x) => x.periodo), axisLabel: { rotate: 25 } },
-                yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                series: [{ name: "Ventas (S/)", type: "bar", barMaxWidth: 36, data: per.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#2563eb", borderRadius: [6, 6, 0, 0] } }],
-            };
-            headers = ["Período", "N° Pedidos", "Total Ventas (S/)", "Ticket Promedio (S/)"];
-            rows = per.map((x) => [x.periodo, x.pedidos, Number(x.total.toFixed(2)), Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))]);
-        } else if (subReporte === "ingresosPeriodo") {
-            const per = agruparPeriodos(pagados);
-            kpis = [
-                { label: "Ingresos cobrados (Pagados)", valor: importe(totalPagados) },
-                { label: "Pedidos pagados", valor: `${pagados.length}` },
-                { label: "Pendiente de cobro", valor: importe(pendientes.reduce((s, p) => s + Number(p.total || 0), 0)) },
-            ];
-            chartTitulo = "Flujo de ingresos confirmados por período (S/)";
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
-                xAxis: { type: "category", data: per.map((x) => x.periodo), axisLabel: { rotate: 25 } },
-                yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                series: [{ name: "Ingresos (S/)", type: "bar", barMaxWidth: 36, data: per.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#059669", borderRadius: [6, 6, 0, 0] } }],
-            };
-            headers = ["Período", "Pedidos Pagados", "Ingresos Netos (S/)"];
-            rows = per.map((x) => [x.periodo, x.pedidos, Number(x.total.toFixed(2))]);
-        } else if (subReporte === "ticketPromedio") {
-            const per = agruparPeriodos(validos);
-            kpis = [
-                { label: "Ticket promedio general", valor: importe(ticketGlobal) },
-                { label: "Ticket más alto", valor: importe(validos.reduce((m, p) => Math.max(m, Number(p.total || 0)), 0)) },
-                { label: "Pedidos evaluados", valor: `${validos.length}` },
-            ];
-            chartTitulo = "Evolución del ticket promedio (S/)";
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
-                xAxis: { type: "category", data: per.map((x) => x.periodo), axisLabel: { rotate: 25 } },
-                yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                series: [{ name: "Ticket Promedio", type: "line", smooth: true, symbol: "circle", data: per.map((x) => Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))), itemStyle: { color: "#7c3aed" }, areaStyle: { opacity: 0.1 } }],
-            };
-            headers = ["Período", "N° Pedidos", "Total (S/)", "Ticket Promedio (S/)"];
-            rows = per.map((x) => [x.periodo, x.pedidos, Number(x.total.toFixed(2)), Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))]);
-        } else if (subReporte === "evolucion") {
-            const per = agruparPeriodos(validos);
-            let acum = 0;
-            const conAcum = per.map((x) => {
-                acum += x.total;
-                return { ...x, acumulado: acum };
-            });
-            kpis = [
-                { label: "Total acumulado", valor: importe(totalValidos) },
-                { label: "Períodos con ventas", valor: `${per.length}` },
-                { label: "Promedio por período", valor: importe(per.length ? totalValidos / per.length : 0) },
-            ];
-            chartTitulo = "Evolución de ventas y acumulado (S/)";
-            chartOption = {
-                tooltip: { trigger: "axis" },
-                legend: { data: ["Venta período", "Acumulado"] },
-                grid: { left: 16, right: 20, top: 36, bottom: 45, containLabel: true },
-                xAxis: { type: "category", data: conAcum.map((x) => x.periodo), axisLabel: { rotate: 25 } },
-                yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                series: [
-                    { name: "Venta período", type: "bar", barMaxWidth: 28, data: conAcum.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#3b82f6" } },
-                    { name: "Acumulado", type: "line", smooth: true, data: conAcum.map((x) => Number(x.acumulado.toFixed(2))), itemStyle: { color: "#10b981" } },
-                ],
-            };
-            headers = ["Período", "Pedidos", "Venta Período (S/)", "Venta Acumulada (S/)"];
-            rows = conAcum.map((x) => [x.periodo, x.pedidos, Number(x.total.toFixed(2)), Number(x.acumulado.toFixed(2))]);
-        } else if (subReporte === "porUsuario") {
-            const mapa = new Map<string, { usuario: string; pedidos: number; total: number }>();
-            for (const p of validos) {
-                const u = p.usuarioConfirmoPago?.trim() || "Tienda Web (Autoservicio)";
-                const acc = mapa.get(u) ?? { usuario: u, pedidos: 0, total: 0 };
-                acc.pedidos += 1;
-                acc.total += Number(p.total || 0);
-                mapa.set(u, acc);
+
+            if (metricaPeriodo === "ventas") {
+                chartTitulo = `Ventas por ${grupo} (S/)`;
+                chartOption = {
+                    tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
+                    grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
+                    xAxis: { type: "category", data: lista.map((x) => x.periodo), axisLabel: { rotate: 25 } },
+                    yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
+                    series: [{ name: "Ventas (S/)", type: "bar", barMaxWidth: 36, data: lista.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: situacion === "anuladas" ? "#ef4444" : situacion === "pendientes" ? "#f59e0b" : "#2563eb", borderRadius: [6, 6, 0, 0] } }],
+                };
+            } else if (metricaPeriodo === "ticket") {
+                chartTitulo = `Evolución de Ticket Promedio por ${grupo} (S/)`;
+                chartOption = {
+                    tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
+                    grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
+                    xAxis: { type: "category", data: lista.map((x) => x.periodo), axisLabel: { rotate: 25 } },
+                    yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
+                    series: [{ name: "Ticket Promedio", type: "line", smooth: true, symbol: "circle", data: lista.map((x) => Number(x.ticket.toFixed(2))), itemStyle: { color: "#7c3aed" }, areaStyle: { opacity: 0.1 } }],
+                };
+            } else {
+                chartTitulo = `Evolución de Ventas y Acumulado (${grupo})`;
+                chartOption = {
+                    tooltip: { trigger: "axis" },
+                    legend: { data: ["Período", "Acumulado"] },
+                    grid: { left: 16, right: 20, top: 36, bottom: 45, containLabel: true },
+                    xAxis: { type: "category", data: lista.map((x) => x.periodo), axisLabel: { rotate: 25 } },
+                    yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
+                    series: [
+                        { name: "Período", type: "bar", barMaxWidth: 28, data: lista.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#3b82f6" } },
+                        { name: "Acumulado", type: "line", smooth: true, data: lista.map((x) => Number(x.acumulado.toFixed(2))), itemStyle: { color: "#10b981" } },
+                    ],
+                };
             }
-            const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
-            kpis = [
-                { label: "Usuarios / Canales activos", valor: `${lista.length}` },
-                { label: "Total gestionado", valor: importe(totalValidos) },
-                { label: "Pedidos totales", valor: `${validos.length}` },
-            ];
-            chartTitulo = "Ventas por usuario / operador";
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 25, top: 20, bottom: 30, containLabel: true },
-                xAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                yAxis: { type: "category", inverse: true, data: lista.map((x) => x.usuario), axisLabel: { width: 160, overflow: "truncate" } },
-                series: [{ type: "bar", barMaxWidth: 28, data: lista.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#0284c7" } }],
-            };
-            headers = ["Usuario / Vendedor", "Pedidos", "Total Vendido (S/)", "Ticket Promedio (S/)"];
-            rows = lista.map((x) => [x.usuario, x.pedidos, Number(x.total.toFixed(2)), Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))]);
-        } else if (subReporte === "porCliente") {
-            const mapa = new Map<string, { cliente: string; doc: string; pedidos: number; total: number }>();
-            for (const p of validos) {
-                const cli = p.comprobante?.nombreRazonSocial?.trim() || p.cliente?.trim() || "Cliente no especificado";
-                const doc = p.comprobante?.documento || "—";
-                const acc = mapa.get(cli) ?? { cliente: cli, doc, pedidos: 0, total: 0 };
-                acc.pedidos += 1;
-                acc.total += Number(p.total || 0);
-                mapa.set(cli, acc);
-            }
-            const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
-            kpis = [
-                { label: "Clientes distintos", valor: `${lista.length}` },
-                { label: "Cliente top", valor: lista[0]?.cliente || "—" },
-                { label: "Total facturado", valor: importe(totalValidos) },
-            ];
-            chartTitulo = "Top 10 clientes por volumen de compra (S/)";
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 25, top: 20, bottom: 30, containLabel: true },
-                xAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                yAxis: { type: "category", inverse: true, data: lista.slice(0, 10).map((x) => x.cliente), axisLabel: { width: 160, overflow: "truncate" } },
-                series: [{ type: "bar", barMaxWidth: 28, data: lista.slice(0, 10).map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#2563eb" } }],
-            };
-            headers = ["Cliente / Razón Social", "DNI / RUC", "Pedidos", "Total Comprado (S/)"];
-            rows = lista.map((x) => [x.cliente, x.doc, x.pedidos, Number(x.total.toFixed(2))]);
-        } else if (subReporte === "porProducto" || subReporte === "masVendidos") {
-            const lista = desglosarProductos(validos).sort((a, b) =>
-                subReporte === "masVendidos" ? b.unidades - a.unidades || b.ingresos - a.ingresos : b.ingresos - a.ingresos
-            );
-            const totalUnidades = lista.reduce((s, x) => s + x.unidades, 0);
-            kpis = [
-                { label: "Productos con ventas", valor: `${lista.length}` },
-                { label: "Unidades vendidas", valor: `${totalUnidades}` },
-                { label: "Ingresos por ítems", valor: importe(lista.reduce((s, x) => s + x.ingresos, 0)) },
-            ];
-            chartTitulo = subReporte === "masVendidos" ? "Top 10 productos más vendidos (unidades)" : "Top 10 productos por ingresos (S/)";
-            chartOption = {
-                tooltip: { trigger: "axis" },
-                grid: { left: 16, right: 25, top: 20, bottom: 30, containLabel: true },
-                xAxis: { type: "value" },
-                yAxis: { type: "category", inverse: true, data: lista.slice(0, 10).map((x) => x.nombre), axisLabel: { width: 170, overflow: "truncate" } },
-                series: [{
-                    type: "bar",
-                    barMaxWidth: 26,
-                    data: lista.slice(0, 10).map((x) => (subReporte === "masVendidos" ? x.unidades : Number(x.ingresos.toFixed(2)))),
-                    itemStyle: { color: subReporte === "masVendidos" ? "#10b981" : "#2563eb" },
-                }],
-            };
-            headers = ["Producto", "Categoría", "Unidades Vendidas", "Ingresos (S/)"];
-            rows = lista.map((x) => [x.nombre, x.categoria, x.unidades, Number(x.ingresos.toFixed(2))]);
-        } else if (subReporte === "menosVendidos") {
-            const vendidosMap = new Map(desglosarProductos(validos).map((x) => [x.id, x]));
-            const lista = productos
+
+            headers = ["Período", "N° Pedidos", "Total (S/)", "Ticket Promedio (S/)", "Acumulado (S/)"];
+            rows = lista.map((x) => [x.periodo, x.pedidos, Number(x.total.toFixed(2)), Number(x.ticket.toFixed(2)), Number(x.acumulado.toFixed(2))]);
+        } else if (dimension === "producto") {
+            const vendidosMap = new Map(desglosarProductos().map((x) => [x.id, x]));
+            let lista = productos
                 .filter((p) => (p.activo ?? true) && (filtroCategoria === "Todas" || p.categoria === filtroCategoria) && (!filtroProductoId || String(p.id) === filtroProductoId))
                 .map((p) => {
                     const v = vendidosMap.get(Number(p.id));
-                    return { nombre: p.nombre, categoria: p.categoria || "Sin categoría", stock: p.stock, unidades: v?.unidades ?? 0, ingresos: v?.ingresos ?? 0 };
-                })
-                .sort((a, b) => a.unidades - b.unidades || a.nombre.localeCompare(b.nombre));
+                    const unidades = v?.unidades ?? 0;
+                    const ingresos = v?.ingresos ?? 0;
+                    const costoUnit = v?.costoUnit ?? costoPromedioPorId.get(Number(p.id)) ?? 0;
+                    const costoTotal = costoUnit * unidades;
+                    const utilidad = ingresos - costoTotal;
+                    const margen = ingresos > 0 ? (utilidad * 100) / ingresos : 0;
+                    return { id: Number(p.id), nombre: p.nombre, categoria: p.categoria || "Sin categoría", stock: p.stock, unidades, ingresos, costoTotal, utilidad, margen };
+                });
+
+            if (ordenProducto !== "menos_vendidos") {
+                lista = lista.filter((x) => x.unidades > 0);
+            }
+
+            lista.sort((a, b) => {
+                if (ordenProducto === "mas_vendidos") return b.unidades - a.unidades || b.ingresos - a.ingresos;
+                if (ordenProducto === "menos_vendidos") return a.unidades - b.unidades || a.nombre.localeCompare(b.nombre);
+                if (ordenProducto === "ingresos") return b.ingresos - a.ingresos;
+                return b.utilidad - a.utilidad;
+            });
+
+            const totU = lista.reduce((s, x) => s + x.unidades, 0);
+            const totIng = lista.reduce((s, x) => s + x.ingresos, 0);
+            const totUt = lista.reduce((s, x) => s + x.utilidad, 0);
+
             kpis = [
-                { label: "Productos evaluados", valor: `${lista.length}` },
-                { label: "Con 0 ventas en período", valor: `${lista.filter((x) => x.unidades === 0).length}` },
-                { label: "Stock acumulado sin rotación", valor: `${lista.filter((x) => x.unidades === 0).reduce((s, x) => s + x.stock, 0)} u.` },
+                { label: ordenProducto === "menos_vendidos" ? "Productos evaluados (incl. 0 ventas)" : "Unidades vendidas", valor: ordenProducto === "menos_vendidos" ? `${lista.length} (${lista.filter((x) => x.unidades === 0).length} sin ventas)` : `${totU}` },
+                { label: "Ingresos por productos", valor: importe(totIng) },
+                { label: "Utilidad bruta (vs Kardex)", valor: `${importe(totUt)} (${totIng ? ((totUt * 100) / totIng).toFixed(1) : "0.0"}%)` },
             ];
-            chartTitulo = "10 productos con menor rotación (unidades)";
+
+            const top10 = lista.slice(0, 10);
+            chartTitulo =
+                ordenProducto === "mas_vendidos"
+                    ? "Top 10 productos más vendidos (unidades)"
+                    : ordenProducto === "menos_vendidos"
+                    ? "10 productos con menor rotación (unidades)"
+                    : ordenProducto === "ingresos"
+                    ? "Top 10 productos por ingresos (S/)"
+                    : "Top 10 productos por utilidad bruta (S/)";
+
             chartOption = {
                 tooltip: { trigger: "axis" },
                 grid: { left: 16, right: 25, top: 20, bottom: 30, containLabel: true },
                 xAxis: { type: "value" },
-                yAxis: { type: "category", inverse: true, data: lista.slice(0, 10).map((x) => x.nombre), axisLabel: { width: 170, overflow: "truncate" } },
-                series: [{ type: "bar", barMaxWidth: 26, data: lista.slice(0, 10).map((x) => x.unidades), itemStyle: { color: "#f59e0b" } }],
+                yAxis: { type: "category", inverse: true, data: top10.map((x) => x.nombre), axisLabel: { width: 170, overflow: "truncate" } },
+                series: [{
+                    type: "bar",
+                    barMaxWidth: 26,
+                    data: top10.map((x) =>
+                        ordenProducto === "mas_vendidos" || ordenProducto === "menos_vendidos"
+                            ? x.unidades
+                            : ordenProducto === "ingresos"
+                            ? Number(x.ingresos.toFixed(2))
+                            : Number(x.utilidad.toFixed(2))
+                    ),
+                    itemStyle: { color: ordenProducto === "menos_vendidos" ? "#f59e0b" : ordenProducto === "rentabilidad" ? "#059669" : "#2563eb" },
+                }],
             };
-            headers = ["Producto", "Categoría", "Stock Actual", "Unidades Vendidas", "Ingresos (S/)"];
-            rows = lista.map((x) => [x.nombre, x.categoria, x.stock, x.unidades, Number(x.ingresos.toFixed(2))]);
-        } else if (subReporte === "porCategoria") {
-            const itemsProd = desglosarProductos(validos);
+
+            headers = ["Producto", "Categoría", "Stock", "Unidades", "Ingresos (S/)", "Costo Kardex (S/)", "Utilidad (S/)", "Margen (%)"];
+            rows = lista.map((x) => [
+                x.nombre,
+                x.categoria,
+                x.stock,
+                x.unidades,
+                Number(x.ingresos.toFixed(2)),
+                Number(x.costoTotal.toFixed(2)),
+                Number(x.utilidad.toFixed(2)),
+                Number(x.margen.toFixed(1)),
+            ]);
+        } else if (dimension === "categoria") {
             const mapa = new Map<string, { categoria: string; unidades: number; ingresos: number }>();
-            for (const x of itemsProd) {
+            for (const x of desglosarProductos()) {
                 const acc = mapa.get(x.categoria) ?? { categoria: x.categoria, unidades: 0, ingresos: 0 };
                 acc.unidades += x.unidades;
                 acc.ingresos += x.ingresos;
                 mapa.set(x.categoria, acc);
             }
             const lista = [...mapa.values()].sort((a, b) => b.ingresos - a.ingresos);
+            const totCat = lista.reduce((s, x) => s + x.ingresos, 0);
             kpis = [
                 { label: "Categorías con ventas", valor: `${lista.length}` },
                 { label: "Categoría líder", valor: lista[0]?.categoria || "—" },
-                { label: "Total por categorías", valor: importe(lista.reduce((s, x) => s + x.ingresos, 0)) },
+                { label: "Total ventas", valor: importe(totCat) },
             ];
             chartTitulo = "Participación de ventas por categoría (S/)";
             chartOption = {
                 tooltip: { trigger: "item", valueFormatter: (v) => importe(Number(v)) },
                 legend: { bottom: 0 },
-                series: [{
-                    type: "pie",
-                    radius: ["42%", "70%"],
-                    data: lista.map((x) => ({ name: x.categoria, value: Number(x.ingresos.toFixed(2)) })),
-                }],
+                series: [{ type: "pie", radius: ["42%", "70%"], data: lista.map((x) => ({ name: x.categoria, value: Number(x.ingresos.toFixed(2)) })) }],
             };
-            headers = ["Categoría", "Unidades Vendidas", "Ingresos (S/)"];
-            rows = lista.map((x) => [x.categoria, x.unidades, Number(x.ingresos.toFixed(2))]);
-        } else if (subReporte === "porFormaPago") {
+            headers = ["Categoría", "Unidades Vendidas", "Ingresos (S/)", "Participación (%)"];
+            rows = lista.map((x) => [x.categoria, x.unidades, Number(x.ingresos.toFixed(2)), Number((totCat ? (x.ingresos * 100) / totCat : 0).toFixed(1))]);
+        } else if (dimension === "pago") {
             const mapa = new Map<string, { metodo: string; pedidos: number; total: number }>();
-            for (const p of validos) {
+            for (const p of pedidosFiltrados) {
                 const m = (p.metodoPago || "No especificado").toUpperCase();
                 const acc = mapa.get(m) ?? { metodo: m, pedidos: 0, total: 0 };
                 acc.pedidos += 1;
@@ -534,97 +438,65 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             }
             const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
             kpis = [
-                { label: "Métodos de pago usados", valor: `${lista.length}` },
-                { label: "Método preferido", valor: lista[0]?.metodo || "—" },
-                { label: "Total procesado", valor: importe(totalValidos) },
+                { label: "Formas de pago usadas", valor: `${lista.length}` },
+                { label: "Método principal", valor: lista[0]?.metodo || "—" },
+                { label: "Total procesado", valor: importe(totalMonto) },
             ];
             chartTitulo = "Distribución por forma de pago (S/)";
             chartOption = {
                 tooltip: { trigger: "item", valueFormatter: (v) => importe(Number(v)) },
                 legend: { bottom: 0 },
-                series: [{
-                    type: "pie",
-                    radius: ["42%", "70%"],
-                    data: lista.map((x) => ({ name: x.metodo, value: Number(x.total.toFixed(2)) })),
-                }],
+                series: [{ type: "pie", radius: ["42%", "70%"], data: lista.map((x) => ({ name: x.metodo, value: Number(x.total.toFixed(2)) })) }],
             };
             headers = ["Forma de Pago", "N° Pedidos", "Total (S/)", "Participación (%)"];
-            rows = lista.map((x) => [x.metodo, x.pedidos, Number(x.total.toFixed(2)), Number((totalValidos ? (x.total * 100) / totalValidos : 0).toFixed(1))]);
-        } else if (subReporte === "anuladas" || subReporte === "pendientesPago") {
-            const lista = subReporte === "anuladas" ? anulados : pendientes;
-            const totalLista = lista.reduce((s, p) => s + Number(p.total || 0), 0);
-            const per = agruparPeriodos(lista);
+            rows = lista.map((x) => [x.metodo, x.pedidos, Number(x.total.toFixed(2)), Number((totalMonto ? (x.total * 100) / totalMonto : 0).toFixed(1))]);
+        } else {
+            const mapa = new Map<string, { nombre: string; doc: string; pedidos: number; total: number }>();
+            for (const p of pedidosFiltrados) {
+                const nombre =
+                    tipoActor === "cliente"
+                        ? p.comprobante?.nombreRazonSocial?.trim() || p.cliente?.trim() || "Cliente no especificado"
+                        : p.usuarioConfirmoPago?.trim() || "Tienda Web (Autoservicio)";
+                const doc = tipoActor === "cliente" ? p.comprobante?.documento || "—" : "Operador / Canal";
+                const acc = mapa.get(nombre) ?? { nombre, doc, pedidos: 0, total: 0 };
+                acc.pedidos += 1;
+                acc.total += Number(p.total || 0);
+                mapa.set(nombre, acc);
+            }
+            const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
             kpis = [
-                { label: subReporte === "anuladas" ? "Pedidos anulados/cancelados" : "Pedidos pendientes de pago", valor: `${lista.length}` },
-                { label: "Importe total", valor: importe(totalLista) },
-                { label: "% sobre pedidos del período", valor: `${pedidosFiltrados.length ? ((lista.length * 100) / pedidosFiltrados.length).toFixed(1) : "0.0"}%` },
+                { label: tipoActor === "cliente" ? "Clientes distintos" : "Usuarios / Canales", valor: `${lista.length}` },
+                { label: tipoActor === "cliente" ? "Cliente principal" : "Canal principal", valor: lista[0]?.nombre || "—" },
+                { label: "Total facturado", valor: importe(totalMonto) },
             ];
-            chartTitulo = subReporte === "anuladas" ? "Pedidos anulados / cancelados por período" : "Pedidos pendientes de pago por período";
-            chartOption = {
-                tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
-                grid: { left: 16, right: 20, top: 24, bottom: 45, containLabel: true },
-                xAxis: { type: "category", data: per.map((x) => x.periodo), axisLabel: { rotate: 25 } },
-                yAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                series: [{ type: "bar", barMaxWidth: 32, data: per.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: subReporte === "anuladas" ? "#ef4444" : "#f59e0b" } }],
-            };
-            headers = ["N° Pedido", "Fecha", "Cliente", "Método Pago", "Estado", "Estado Pago", "Total (S/)"];
-            rows = lista.map((p) => [p.numero, p.fecha.slice(0, 16).replace("T", " "), p.comprobante?.nombreRazonSocial || p.cliente, p.metodoPago, p.estado, p.estadoPago, Number(Number(p.total || 0).toFixed(2))]);
-        } else if (subReporte === "rentabilidad") {
-            const lista = desglosarProductos(pagados)
-                .map((x) => {
-                    const costoTotal = x.costoUnit * x.unidades;
-                    const utilidad = x.ingresos - costoTotal;
-                    const margen = x.ingresos > 0 ? (utilidad * 100) / x.ingresos : 0;
-                    return { ...x, costoTotal, utilidad, margen };
-                })
-                .sort((a, b) => b.utilidad - a.utilidad);
-            const ingTot = lista.reduce((s, x) => s + x.ingresos, 0);
-            const cosTot = lista.reduce((s, x) => s + x.costoTotal, 0);
-            const utTot = ingTot - cosTot;
-            kpis = [
-                { label: "Ingresos (Pagados)", valor: importe(ingTot) },
-                { label: "Costo Kardex estimado", valor: importe(cosTot) },
-                { label: "Utilidad bruta", valor: `${importe(utTot)} (${ingTot ? ((utTot * 100) / ingTot).toFixed(1) : "0.0"}%)` },
-            ];
-            chartTitulo = "Top 10 productos por utilidad bruta (S/)";
+            chartTitulo = tipoActor === "cliente" ? "Top 10 clientes por volumen de compras (S/)" : "Ventas por usuario / vendedor (S/)";
+            const top = lista.slice(0, 10);
             chartOption = {
                 tooltip: { trigger: "axis", valueFormatter: (v) => importe(Number(v)) },
                 grid: { left: 16, right: 25, top: 20, bottom: 30, containLabel: true },
                 xAxis: { type: "value", axisLabel: { formatter: (v) => formatoImporte(Number(v)) } },
-                yAxis: { type: "category", inverse: true, data: lista.slice(0, 10).map((x) => x.nombre), axisLabel: { width: 170, overflow: "truncate" } },
-                series: [{ type: "bar", barMaxWidth: 26, data: lista.slice(0, 10).map((x) => Number(x.utilidad.toFixed(2))), itemStyle: { color: "#059669" } }],
+                yAxis: { type: "category", inverse: true, data: top.map((x) => x.nombre), axisLabel: { width: 165, overflow: "truncate" } },
+                series: [{ type: "bar", barMaxWidth: 26, data: top.map((x) => Number(x.total.toFixed(2))), itemStyle: { color: "#0284c7" } }],
             };
-            headers = ["Producto", "Unidades", "Ingresos (S/)", "Costo Prom. Kardex (S/)", "Costo Total (S/)", "Utilidad (S/)", "Margen (%)"];
-            rows = lista.map((x) => [
-                x.nombre,
-                x.unidades,
-                Number(x.ingresos.toFixed(2)),
-                Number(x.costoUnit.toFixed(2)),
-                Number(x.costoTotal.toFixed(2)),
-                Number(x.utilidad.toFixed(2)),
-                Number(x.margen.toFixed(1)),
-            ]);
+            headers = [tipoActor === "cliente" ? "Cliente / Razón Social" : "Usuario / Vendedor", tipoActor === "cliente" ? "DNI / RUC" : "Tipo", "N° Pedidos", "Total (S/)", "Ticket Promedio (S/)"];
+            rows = lista.map((x) => [x.nombre, x.doc, x.pedidos, Number(x.total.toFixed(2)), Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))]);
         }
 
         return { headers, rows, kpis, chartTitulo, chartOption };
-    }, [subReporte, pedidosFiltrados, productos, grupo, filtroCategoria, filtroProductoId, productoPorId, costoPromedioPorId]);
+    }, [dimension, pedidosFiltrados, productos, grupo, metricaPeriodo, ordenProducto, tipoActor, situacion, filtroCategoria, filtroProductoId, productoPorId, costoPromedioPorId]);
 
     const totalPaginas = Math.max(1, Math.ceil(reporte.rows.length / porPagina));
     const paginaActual = Math.min(pagina, totalPaginas);
     const rowsVisibles = reporte.rows.slice((paginaActual - 1) * porPagina, paginaActual * porPagina);
 
-    const metaActual = CATALOGO_REPORTES.find((r) => r.id === subReporte)!;
-
     const descargarExcel = () => {
         const libro = XLSX.utils.book_new();
         const hojaResumen = XLSX.utils.aoa_to_sheet([
-            ["TechStore - Reporte de Ventas"],
-            ["Reporte", metaActual.titulo],
+            ["TechStore - Analítica de Ventas"],
+            ["Vista", DIMENSIONES.find((d) => d.id === dimension)?.label || dimension],
             ["Desde", desde],
             ["Hasta", hasta],
-            ["Agrupación", grupo],
-            ["Estado pedido", filtroEstado],
-            ["Estado pago", filtroEstadoPago],
+            ["Estado pedidos", situacion],
             ["Método pago", filtroMetodoPago],
             ["Categoría", filtroCategoria],
             [],
@@ -654,7 +526,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
         ]);
         XLSX.utils.book_append_sheet(libro, hojaPedidos, "Pedidos_Detalle");
 
-        XLSX.writeFile(libro, `TechStore_Ventas_${subReporte}_${hoy()}.xlsx`);
+        XLSX.writeFile(libro, `TechStore_Ventas_${dimension}_${hoy()}.xlsx`);
     };
 
     const campoClass =
@@ -662,11 +534,23 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
 
     return (
         <section className="space-y-5">
-            {/* Cabecera del reporte seleccionado */}
+            {/* Cabecera y botones de acción */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-lg font-black text-slate-900 dark:text-white">{metaActual.titulo}</h2>
-                    <p className="text-xs text-slate-500">{metaActual.descripcion}</p>
+                <div className="flex flex-wrap gap-2">
+                    {DIMENSIONES.map((d) => (
+                        <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setDimension(d.id)}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                dimension === d.id
+                                    ? "bg-blue-600 text-white shadow-xs"
+                                    : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+                            }`}
+                        >
+                            {d.label}
+                        </button>
+                    ))}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button
@@ -687,23 +571,9 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                 </div>
             </div>
 
-            {/* Selector de los 15 reportes */}
+            {/* Panel de filtros */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 md:col-span-2">
-                        Tipo de reporte de ventas (15 disponibles)
-                        <select
-                            className={`${campoClass} mt-1 font-bold`}
-                            value={subReporte}
-                            onChange={(e) => setSubReporte(e.target.value as SubReporteVentas)}
-                        >
-                            {CATALOGO_REPORTES.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                    {r.titulo}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                         Desde
                         <input type="date" max={hasta || hoy()} className={`${campoClass} mt-1`} value={desde} onChange={(e) => setDesde(e.target.value)} />
@@ -712,34 +582,14 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         Hasta
                         <input type="date" min={desde} max={hoy()} className={`${campoClass} mt-1`} value={hasta} onChange={(e) => setHasta(e.target.value)} />
                     </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-1">
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Agrupar período
-                        <select className={`${campoClass} mt-1`} value={grupo} onChange={(e) => setGrupo(e.target.value as GrupoTemporal)}>
-                            <option value="dia">Día</option>
-                            <option value="semana">Semana</option>
-                            <option value="mes">Mes</option>
-                            <option value="anio">Año</option>
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Estado pedido
-                        <select className={`${campoClass} mt-1`} value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
-                            <option value="Todos">Todos</option>
-                            {estadosPedido.map((e) => (
-                                <option key={e} value={e}>{e}</option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Estado pago
-                        <select className={`${campoClass} mt-1`} value={filtroEstadoPago} onChange={(e) => setFiltroEstadoPago(e.target.value)}>
-                            <option value="Todos">Todos</option>
-                            {estadosPago.map((e) => (
-                                <option key={e} value={e}>{e}</option>
-                            ))}
+                        Situación del pedido
+                        <select className={`${campoClass} mt-1`} value={situacion} onChange={(e) => setSituacion(e.target.value as SituacionPedido)}>
+                            <option value="validas">Ventas válidas (no anuladas)</option>
+                            <option value="pagadas">Solo pagadas (Ingresos)</option>
+                            <option value="pendientes">Pendientes de pago</option>
+                            <option value="anuladas">Anuladas / Canceladas</option>
+                            <option value="todas">Todas</option>
                         </select>
                     </label>
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -768,21 +618,66 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         </select>
                     </label>
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Producto / Cliente
+                        Buscar cliente / pedido
                         <input
                             type="text"
-                            placeholder="Buscar cliente o N°..."
+                            placeholder="Nombre, RUC o VTA-..."
                             className={`${campoClass} mt-1`}
-                            value={busquedaCliente}
-                            onChange={(e) => setBusquedaCliente(e.target.value)}
+                            value={busqueda}
+                            onChange={(e) => setBusqueda(e.target.value)}
                         />
                     </label>
                 </div>
 
-                {productos.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                {/* Filtros contextuales según la vista activa */}
+                <div className="flex flex-wrap items-end gap-3 pt-1">
+                    {dimension === "periodo" && (
+                        <>
+                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 min-w-[150px]">
+                                Agrupar por
+                                <select className={`${campoClass} mt-1`} value={grupo} onChange={(e) => setGrupo(e.target.value as GrupoTemporal)}>
+                                    <option value="dia">Día</option>
+                                    <option value="semana">Semana</option>
+                                    <option value="mes">Mes</option>
+                                    <option value="anio">Año</option>
+                                </select>
+                            </label>
+                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 min-w-[210px]">
+                                Indicador en gráfico
+                                <select className={`${campoClass} mt-1`} value={metricaPeriodo} onChange={(e) => setMetricaPeriodo(e.target.value as MetricaPeriodo)}>
+                                    <option value="ventas">Ventas / Ingresos por período</option>
+                                    <option value="ticket">Ticket promedio</option>
+                                    <option value="evolucion">Evolución y acumulado</option>
+                                </select>
+                            </label>
+                        </>
+                    )}
+
+                    {dimension === "producto" && (
+                        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 min-w-[240px]">
+                            Ranking / Criterio
+                            <select className={`${campoClass} mt-1`} value={ordenProducto} onChange={(e) => setOrdenProducto(e.target.value as OrdenProducto)}>
+                                <option value="mas_vendidos">Más vendidos (por unidades)</option>
+                                <option value="menos_vendidos">Menos vendidos (incluye 0 ventas)</option>
+                                <option value="ingresos">Mayor ingreso (S/)</option>
+                                <option value="rentabilidad">Mayor rentabilidad (Utilidad vs Kardex)</option>
+                            </select>
+                        </label>
+                    )}
+
+                    {dimension === "actor" && (
+                        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 min-w-[200px]">
+                            Agrupar por
+                            <select className={`${campoClass} mt-1`} value={tipoActor} onChange={(e) => setTipoActor(e.target.value as TipoActor)}>
+                                <option value="cliente">Clientes</option>
+                                <option value="usuario">Usuarios / Vendedores</option>
+                            </select>
+                        </label>
+                    )}
+
+                    {productos.length > 0 && (
                         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex-1 min-w-[220px]">
-                            Filtrar producto específico
+                            Producto específico
                             <select className={`${campoClass} mt-1`} value={filtroProductoId} onChange={(e) => setFiltroProductoId(e.target.value)}>
                                 <option value="">Todos los productos</option>
                                 {productos
@@ -794,25 +689,28 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                                     ))}
                             </select>
                         </label>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setDesde(inicioMes());
-                                setHasta(hoy());
-                                setGrupo("dia");
-                                setFiltroEstado("Todos");
-                                setFiltroEstadoPago("Todos");
-                                setFiltroMetodoPago("Todos");
-                                setFiltroCategoria("Todas");
-                                setFiltroProductoId("");
-                                setBusquedaCliente("");
-                            }}
-                            className="mt-4 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                            Limpiar filtros
-                        </button>
-                    </div>
-                )}
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setDesde(inicioMes());
+                            setHasta(hoy());
+                            setSituacion("validas");
+                            setFiltroMetodoPago("Todos");
+                            setFiltroCategoria("Todas");
+                            setFiltroProductoId("");
+                            setBusqueda("");
+                            setGrupo("dia");
+                            setMetricaPeriodo("ventas");
+                            setOrdenProducto("mas_vendidos");
+                            setTipoActor("cliente");
+                        }}
+                        className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                        Limpiar filtros
+                    </button>
+                </div>
             </div>
 
             {error ? (
@@ -843,7 +741,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         )}
                     </div>
 
-                    {/* Tabla de datos paginada (5 / 10 / 15) */}
+                    {/* Tabla paginada (5 / 10 / 15) */}
                     <div className="tabla-wrap">
                         <table className="tabla">
                             <thead>
@@ -865,7 +763,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                                         <tr key={idx}>
                                             {fila.map((celda, cIdx) => (
                                                 <td key={cIdx} className="text-xs">
-                                                    {typeof celda === "number" && (reporte.headers[cIdx]?.includes("(S/)"))
+                                                    {typeof celda === "number" && reporte.headers[cIdx]?.includes("(S/)")
                                                         ? importe(celda)
                                                         : typeof celda === "number" && reporte.headers[cIdx]?.includes("(%)")
                                                         ? `${celda}%`

@@ -859,7 +859,7 @@ function Productos() {
             )}
 
             {toastImagen && (
-                <div className="fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-bottom-2">
+                <div className="fixed top-5 left-1/2 -translate-x-1/2 !m-0 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-top-2">
                     {toastImagen}
                 </div>
             )}

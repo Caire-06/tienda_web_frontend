@@ -1,4 +1,5 @@
 import ReportesAnaliticos, { type TipoAnalitico } from "./ReportesAnaliticos";
+import ReporteVentasCompleto from "./ReporteVentasCompleto";
 import { formatoImporte } from "../../../utils/formatoImporte";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../../context/AuthContext";
@@ -162,9 +163,13 @@ function Reportes() {
                 >
                     3. Usuarios y Accesos
                 </button>
-                {([['valorizacion','4. Valorización del inventario'],['ventasPeriodo','5. Ventas por período']] as const).map(([id,nombre]) => <button key={id} onClick={()=>setTipoActivo(id)} className={`px-4 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${tipoActivo===id?'border-blue-600 text-blue-600 dark:text-blue-400':'border-transparent text-slate-500'}`}>{nombre}</button>)}
+                {([['valorizacion','4. Valorización del inventario'],['ventasPeriodo','5. Analítica de Ventas (15 Reportes)']] as const).map(([id,nombre]) => <button key={id} onClick={()=>setTipoActivo(id)} className={`px-4 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${tipoActivo===id?'border-blue-600 text-blue-600 dark:text-blue-400':'border-transparent text-slate-500'}`}>{nombre}</button>)}
             </div>
-            {nuevo ? <ReportesAnaliticos key={tipoActivo} tipo={tipoActivo as TipoAnalitico} token={token}/> : <>
+            {tipoActivo === "valorizacion" ? (
+                <ReportesAnaliticos key="valorizacion" tipo="valorizacion" token={token} />
+            ) : tipoActivo === "ventasPeriodo" ? (
+                <ReporteVentasCompleto key="ventasPeriodo" token={token} />
+            ) : <>
             {error && (
                 <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400">
                     {error}

@@ -94,14 +94,21 @@ function Usuarios() {
         nuevoForm.dni
     );
 
-    const visibles = lista;
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc">("nombre_asc");
 
-    const cargar = async (p: number = pagina) => {
+    const visibles = [...lista].sort((a, b) => {
+        const nomA = a.nombreCompleto || a.username || "";
+        const nomB = b.nombreCompleto || b.username || "";
+        return orden === "nombre_asc" ? nomA.localeCompare(nomB, "es") : nomB.localeCompare(nomA, "es");
+    });
+
+    const cargar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         setCargando(true);
         setError(null);
         try {
-            const data = await listarUsuariosPaginado(token, p, REGISTROS_POR_PAGINA);
+            const data = await listarUsuariosPaginado(token, p, lim);
             setLista(data.contenido);
             setTotalPaginas(data.totalPaginas);
             setTotalRegistros(data.totalElementos);
@@ -113,8 +120,8 @@ function Usuarios() {
     };
 
     useEffect(() => {
-        cargar(pagina);
-    }, [token, pagina]);
+        cargar(pagina, porPagina);
+    }, [token, pagina, porPagina]);
 
     const handleToggleEstado = async (u: UsuarioDTO) => {
         if (!token) return;
@@ -236,6 +243,14 @@ function Usuarios() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
+                    <select
+                        value={orden}
+                        onChange={(e) => setOrden(e.target.value as typeof orden)}
+                        className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                        <option value="nombre_asc">Ordenar: A - Z</option>
+                        <option value="nombre_desc">Ordenar: Z - A</option>
+                    </select>
                     <button
                         onClick={() => cargar()}
                         className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-700 dark:text-slate-300 transition-all cursor-pointer shadow-xs"
@@ -363,7 +378,17 @@ function Usuarios() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
 
             {/* Modal Detalle Usuario */}
             {detalle && (

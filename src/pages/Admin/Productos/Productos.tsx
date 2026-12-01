@@ -130,6 +130,8 @@ function Productos() {
     } | null>(null);
 
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc" | "precio_asc" | "precio_desc" | "stock_asc" | "stock_desc">("nombre_asc");
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -155,12 +157,12 @@ function Productos() {
         especificaciones: [],
     });
 
-    const cargar = async (p: number = pagina) => {
+    const cargar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         setCargando(true);
         setError(null);
         try {
-            const res = await listarProductosPaginado(token, p, REGISTROS_POR_PAGINA, filtroCategoria, busqueda);
+            const res = await listarProductosPaginado(token, p, lim, filtroCategoria, busqueda);
             setProductos(res.contenido);
             setTotalPaginas(res.totalPaginas);
             setTotalRegistros(res.totalElementos);
@@ -172,9 +174,9 @@ function Productos() {
     };
 
     useEffect(() => {
-        cargar(pagina);
+        cargar(pagina, porPagina);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, pagina, filtroCategoria, busqueda]);
+    }, [token, pagina, porPagina, filtroCategoria, busqueda]);
 
     const abrirCrear = () => {
         setModoEdicion(false);
@@ -407,10 +409,20 @@ function Productos() {
     const estadoDe = (stock: number, activo: boolean) =>
         !activo ? "Inactivo" : stock === 0 ? "Sin stock" : stock < 10 ? "Stock bajo" : "Disponible";
 
-    const visibles = productos.filter((p) => {
-        if (filtroEstado !== "Todos" && estadoDe(p.stock, p.activo) !== filtroEstado) return false;
-        return true;
-    });
+    const visibles = useMemo(() => {
+        const filtrados = productos.filter((p) => {
+            if (filtroEstado !== "Todos" && estadoDe(p.stock, p.activo) !== filtroEstado) return false;
+            return true;
+        });
+        return [...filtrados].sort((a, b) => {
+            if (orden === "nombre_asc") return a.nombre.localeCompare(b.nombre, "es");
+            if (orden === "nombre_desc") return b.nombre.localeCompare(a.nombre, "es");
+            if (orden === "precio_asc") return a.precio - b.precio;
+            if (orden === "precio_desc") return b.precio - a.precio;
+            if (orden === "stock_asc") return a.stock - b.stock;
+            return b.stock - a.stock;
+        });
+    }, [productos, filtroEstado, orden]);
 
     useEffect(() => {
         setPagina(1);
@@ -480,6 +492,18 @@ function Productos() {
                     <option value="Stock bajo">Stock bajo (&lt;10)</option>
                     <option value="Sin stock">Sin stock (0)</option>
                     <option value="Inactivo">Inactivo</option>
+                </select>
+                <select
+                    className={`${selectClass} w-full sm:w-auto`}
+                    value={orden}
+                    onChange={(e) => setOrden(e.target.value as typeof orden)}
+                >
+                    <option value="nombre_asc">Ordenar: A - Z</option>
+                    <option value="nombre_desc">Ordenar: Z - A</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="stock_asc">Stock: menor a mayor</option>
+                    <option value="stock_desc">Stock: mayor a menor</option>
                 </select>
             </div>
 
@@ -583,7 +607,17 @@ function Productos() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
 
             {/* Modal CRUD: Crear o Editar Producto (Protegido contra clics accidentales fuera) */}
             {modalAbierto && (

@@ -32,15 +32,16 @@ function Entradas() {
     const [ok, setOk] = useState("");
     const [errorForm, setErrorForm] = useState("");
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
-    const refrescar = async (p: number = pagina) => {
+    const refrescar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         try {
             const [listaProductos, resEntradas, listaProveedores] = await Promise.all([
                 listarProductos(token),
-                listarEntradasPaginado(token, p, REGISTROS_POR_PAGINA),
+                listarEntradasPaginado(token, p, lim),
                 listarProveedores(token),
             ]);
             setProductos(listaProductos);
@@ -62,7 +63,7 @@ function Entradas() {
         setCargando(true);
         Promise.all([
             listarProductos(token),
-            listarEntradasPaginado(token, pagina, REGISTROS_POR_PAGINA),
+            listarEntradasPaginado(token, pagina, porPagina),
             listarProveedores(token),
         ])
             .then(([listaProductos, resEntradas, listaProveedores]) => {
@@ -82,7 +83,7 @@ function Entradas() {
         return () => {
             activo = false;
         };
-    }, [token, pagina]);
+    }, [token, pagina, porPagina]);
 
     const activos = useMemo(() => productos.filter((p) => p.activo), [productos]);
 
@@ -501,7 +502,12 @@ function Entradas() {
                         paginaActual={pagina}
                         totalPaginas={totalPaginas}
                         totalRegistros={totalRegistros}
+                        porPagina={porPagina}
                         onCambiar={setPagina}
+                        onCambiarPorPagina={(n) => {
+                            setPorPagina(n);
+                            setPagina(1);
+                        }}
                     />
                 </div>
             </div>

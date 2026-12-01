@@ -123,6 +123,8 @@ function Productos() {
     const [preview, setPreview] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
+    const [orden, setOrden] = useState<"nombre_asc" | "nombre_desc" | "precio_asc" | "precio_desc" | "stock_asc" | "stock_desc">("nombre_asc");
     const [totalPaginas, setTotalPaginas] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
 
@@ -142,10 +144,10 @@ function Productos() {
         return [...MARCAS_BASE, ...customMarcas.filter((m) => !MARCAS_BASE.includes(m))];
     }, [customMarcas]);
 
-    const refrescar = async (p: number = pagina) => {
+    const refrescar = async (p: number = pagina, lim: number = porPagina) => {
         if (!token) return;
         try {
-            const res = await listarProductosPaginado(token, p, REGISTROS_POR_PAGINA, categoria, busqueda);
+            const res = await listarProductosPaginado(token, p, lim, categoria, busqueda);
             setProductos(res.contenido);
             setTotalPaginas(res.totalPaginas);
             setTotalRegistros(res.totalElementos);
@@ -162,7 +164,7 @@ function Productos() {
             return;
         }
         setCargando(true);
-        listarProductosPaginado(token, pagina, REGISTROS_POR_PAGINA, categoria, busqueda)
+        listarProductosPaginado(token, pagina, porPagina, categoria, busqueda)
             .then((res) => {
                 if (activo) {
                     setProductos(res.contenido);
@@ -173,15 +175,25 @@ function Productos() {
             .catch(() => { if (activo) setProductos([]); })
             .finally(() => { if (activo) setCargando(false); });
         return () => { activo = false; };
-    }, [token, pagina, categoria, busqueda]);
+    }, [token, pagina, porPagina, categoria, busqueda]);
 
-    const visibles = productos.filter((p) => {
-        if (estado === "disponible" && !(p.activo && p.stock >= 10)) return false;
-        if (estado === "bajo" && !(p.activo && p.stock > 0 && p.stock < 10)) return false;
-        if (estado === "sin" && !(p.activo && p.stock === 0)) return false;
-        if (estado === "inactivo" && p.activo) return false;
-        return true;
-    });
+    const visibles = useMemo(() => {
+        const filtrados = productos.filter((p) => {
+            if (estado === "disponible" && !(p.activo && p.stock >= 10)) return false;
+            if (estado === "bajo" && !(p.activo && p.stock > 0 && p.stock < 10)) return false;
+            if (estado === "sin" && !(p.activo && p.stock === 0)) return false;
+            if (estado === "inactivo" && p.activo) return false;
+            return true;
+        });
+        return [...filtrados].sort((a, b) => {
+            if (orden === "nombre_asc") return a.nombre.localeCompare(b.nombre, "es");
+            if (orden === "nombre_desc") return b.nombre.localeCompare(a.nombre, "es");
+            if (orden === "precio_asc") return a.precio - b.precio;
+            if (orden === "precio_desc") return b.precio - a.precio;
+            if (orden === "stock_asc") return a.stock - b.stock;
+            return b.stock - a.stock;
+        });
+    }, [productos, estado, orden]);
 
     useEffect(() => {
         setPagina(1);
@@ -370,6 +382,14 @@ function Productos() {
                     <option value="sin">Sin stock</option>
                     <option value="inactivo">Inactivos</option>
                 </select>
+                <select className={`${selectClass} w-full sm:w-auto`} value={orden} onChange={(e) => setOrden(e.target.value as typeof orden)}>
+                    <option value="nombre_asc">Ordenar: A - Z</option>
+                    <option value="nombre_desc">Ordenar: Z - A</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="stock_asc">Stock: menor a mayor</option>
+                    <option value="stock_desc">Stock: mayor a menor</option>
+                </select>
                 <button
                     className="w-full sm:w-auto sm:ml-auto px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer transition-colors"
                     onClick={abrirNuevo}
@@ -442,7 +462,17 @@ function Productos() {
             </div>
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={totalRegistros} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={totalRegistros}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
 
             {/* Modal nuevo / editar (Protegido contra clics fuera) */}
             {formId !== undefined && (

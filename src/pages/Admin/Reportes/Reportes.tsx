@@ -15,6 +15,7 @@ function Reportes() {
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(REGISTROS_POR_PAGINA);
 
     const nuevo = tipoActivo === "valorizacion" || tipoActivo === "ventasPeriodo";
     const cargarReporte = async (tipo: Pestaña) => {
@@ -38,8 +39,8 @@ function Reportes() {
     }, [token, tipoActivo]);
 
     const filas = datos?.filas ?? [];
-    const totalPaginas = Math.max(1, Math.ceil(filas.length / REGISTROS_POR_PAGINA));
-    const visiblesFilas = filas.slice((pagina - 1) * REGISTROS_POR_PAGINA, pagina * REGISTROS_POR_PAGINA);
+    const totalPaginas = Math.max(1, Math.ceil(filas.length / porPagina));
+    const visiblesFilas = filas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     // Exportación a Excel (.csv UTF-8 compatible con Microsoft Excel)
     const exportarExcel = () => {
@@ -362,7 +363,17 @@ function Reportes() {
             ) : null}
 
             {/* Paginación */}
-            <Paginacion paginaActual={pagina} totalPaginas={totalPaginas} totalRegistros={filas.length} onCambiar={setPagina} />
+            <Paginacion
+                paginaActual={pagina}
+                totalPaginas={totalPaginas}
+                totalRegistros={filas.length}
+                porPagina={porPagina}
+                onCambiar={setPagina}
+                onCambiarPorPagina={(n) => {
+                    setPorPagina(n);
+                    setPagina(1);
+                }}
+            />
             </>}
         </div>
     );

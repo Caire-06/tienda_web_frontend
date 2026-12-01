@@ -269,6 +269,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
         let kpis: { label: string; valor: string }[] = [];
         let chartTitulo = "";
         let chartOption: echarts.EChartsOption = {};
+        let mostrarGrafico = true;
 
         if (dimension === "periodo") {
             const mapa = new Map<string, { periodo: string; pedidos: number; total: number }>();
@@ -393,40 +394,75 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                 }],
             };
 
-            headers = ["Producto", "Categoría", "Stock", "Unidades", "Ingresos (S/)", "Costo Kardex (S/)", "Utilidad (S/)", "Margen (%)"];
+            headers = ["Producto", "Categoría", "Stock", "Unidades", "Precio Prom. (S/)", "Ingresos (S/)", "Costo Kardex (S/)", "Utilidad (S/)", "Margen (%)"];
             rows = lista.map((x) => [
                 x.nombre,
                 x.categoria,
                 x.stock,
                 x.unidades,
+                Number((x.unidades ? x.ingresos / x.unidades : 0).toFixed(2)),
                 Number(x.ingresos.toFixed(2)),
                 Number(x.costoTotal.toFixed(2)),
                 Number(x.utilidad.toFixed(2)),
                 Number(x.margen.toFixed(1)),
             ]);
         } else if (dimension === "categoria") {
-            const mapa = new Map<string, { categoria: string; unidades: number; ingresos: number }>();
-            for (const x of desglosarProductos()) {
-                const acc = mapa.get(x.categoria) ?? { categoria: x.categoria, unidades: 0, ingresos: 0 };
-                acc.unidades += x.unidades;
-                acc.ingresos += x.ingresos;
-                mapa.set(x.categoria, acc);
+            const itemsCat = desglosarProductos();
+            if (filtroCategoria !== "Todas" || filtroProductoId) {
+                mostrarGrafico = false;
+                const listaDet = itemsCat
+                    .map((x) => {
+                        const prod = productoPorId.get(x.id);
+                        const costoTotal = x.costoUnit * x.unidades;
+                        const utilidad = x.ingresos - costoTotal;
+                        const margen = x.ingresos > 0 ? (utilidad * 100) / x.ingresos : 0;
+                        return { ...x, stock: prod?.stock ?? 0, precioProm: x.unidades ? x.ingresos / x.unidades : 0, costoTotal, utilidad, margen };
+                    })
+                    .sort((a, b) => b.ingresos - a.ingresos);
+                const totIng = listaDet.reduce((s, x) => s + x.ingresos, 0);
+                const totUni = listaDet.reduce((s, x) => s + x.unidades, 0);
+                const totUt = listaDet.reduce((s, x) => s + x.utilidad, 0);
+                kpis = [
+                    { label: `Productos vendidos (${filtroCategoria})`, valor: `${listaDet.length} (${totUni} u.)` },
+                    { label: "Ingresos de la categoría", valor: importe(totIng) },
+                    { label: "Utilidad bruta", valor: `${importe(totUt)} (${totIng ? ((totUt * 100) / totIng).toFixed(1) : "0.0"}%)` },
+                ];
+                headers = ["Producto", "Categoría", "Stock Actual", "Unidades Vendidas", "Precio Prom. (S/)", "Ingresos (S/)", "Costo Kardex (S/)", "Utilidad (S/)", "Margen (%)"];
+                rows = listaDet.map((x) => [
+                    x.nombre,
+                    x.categoria,
+                    x.stock,
+                    x.unidades,
+                    Number(x.precioProm.toFixed(2)),
+                    Number(x.ingresos.toFixed(2)),
+                    Number(x.costoTotal.toFixed(2)),
+                    Number(x.utilidad.toFixed(2)),
+                    Number(x.margen.toFixed(1)),
+                ]);
+            } else {
+                const mapa = new Map<string, { categoria: string; unidades: number; ingresos: number }>();
+                for (const x of itemsCat) {
+                    const acc = mapa.get(x.categoria) ?? { categoria: x.categoria, unidades: 0, ingresos: 0 };
+                    acc.unidades += x.unidades;
+                    acc.ingresos += x.ingresos;
+                    mapa.set(x.categoria, acc);
+                }
+                const lista = [...mapa.values()].sort((a, b) => b.ingresos - a.ingresos);
+                const totCat = lista.reduce((s, x) => s + x.ingresos, 0);
+                kpis = [
+                    { label: "Categorías con ventas", valor: `${lista.length}` },
+                    { label: "Categoría líder", valor: lista[0]?.categoria || "—" },
+                    { label: "Total ventas", valor: importe(totCat) },
+                ];
+                chartTitulo = "Participación de ventas por categoría (S/)";
+                chartOption = {
+                    tooltip: { trigger: "item", valueFormatter: (v) => importe(Number(v)) },
+                    legend: { bottom: 0 },
+                    series: [{ type: "pie", radius: ["42%", "70%"], data: lista.map((x) => ({ name: x.categoria, value: Number(x.ingresos.toFixed(2)) })) }],
+                };
+                headers = ["Categoría", "Unidades Vendidas", "Ingresos (S/)", "Participación (%)"];
+                rows = lista.map((x) => [x.categoria, x.unidades, Number(x.ingresos.toFixed(2)), Number((totCat ? (x.ingresos * 100) / totCat : 0).toFixed(1))]);
             }
-            const lista = [...mapa.values()].sort((a, b) => b.ingresos - a.ingresos);
-            const totCat = lista.reduce((s, x) => s + x.ingresos, 0);
-            kpis = [
-                { label: "Categorías con ventas", valor: `${lista.length}` },
-                { label: "Categoría líder", valor: lista[0]?.categoria || "—" },
-                { label: "Total ventas", valor: importe(totCat) },
-            ];
-            chartTitulo = "Participación de ventas por categoría (S/)";
-            chartOption = {
-                tooltip: { trigger: "item", valueFormatter: (v) => importe(Number(v)) },
-                legend: { bottom: 0 },
-                series: [{ type: "pie", radius: ["42%", "70%"], data: lista.map((x) => ({ name: x.categoria, value: Number(x.ingresos.toFixed(2)) })) }],
-            };
-            headers = ["Categoría", "Unidades Vendidas", "Ingresos (S/)", "Participación (%)"];
-            rows = lista.map((x) => [x.categoria, x.unidades, Number(x.ingresos.toFixed(2)), Number((totCat ? (x.ingresos * 100) / totCat : 0).toFixed(1))]);
         } else if (dimension === "pago") {
             const mapa = new Map<string, { metodo: string; pedidos: number; total: number }>();
             for (const p of pedidosFiltrados) {
@@ -482,7 +518,7 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
             rows = lista.map((x) => [x.nombre, x.doc, x.pedidos, Number(x.total.toFixed(2)), Number((x.pedidos ? x.total / x.pedidos : 0).toFixed(2))]);
         }
 
-        return { headers, rows, kpis, chartTitulo, chartOption };
+        return { headers, rows, kpis, chartTitulo, chartOption, mostrarGrafico };
     }, [dimension, pedidosFiltrados, productos, grupo, metricaPeriodo, ordenProducto, tipoActor, situacion, filtroCategoria, filtroProductoId, productoPorId, costoPromedioPorId]);
 
     const totalPaginas = Math.max(1, Math.ceil(reporte.rows.length / porPagina));
@@ -731,15 +767,17 @@ export default function ReporteVentasCompleto({ token }: { token: string | null 
                         ))}
                     </div>
 
-                    {/* Gráfico Apache ECharts */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
-                        <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200">{reporte.chartTitulo}</h3>
-                        {reporte.rows.length > 0 ? (
-                            <GraficoECharts opciones={reporte.chartOption} />
-                        ) : (
-                            <p className="text-xs text-slate-500 py-8 text-center">No hay registros para los filtros seleccionados.</p>
-                        )}
-                    </div>
+                    {/* Gráfico Apache ECharts (se oculta al filtrar una categoría específica para priorizar el detalle) */}
+                    {reporte.mostrarGrafico && (
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+                            <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200">{reporte.chartTitulo}</h3>
+                            {reporte.rows.length > 0 ? (
+                                <GraficoECharts opciones={reporte.chartOption} />
+                            ) : (
+                                <p className="text-xs text-slate-500 py-8 text-center">No hay registros para los filtros seleccionados.</p>
+                            )}
+                        </div>
+                    )}
 
                     {/* Tabla paginada (5 / 10 / 15) */}
                     <div className="tabla-wrap">

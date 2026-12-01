@@ -273,7 +273,7 @@ function Entradas() {
                             <optgroup key={categoria} label={categoria}>
                                 {listaProds.map((p) => (
                                     <option key={p.id} value={p.id}>
-                                        {p.nombre} (Stock: {p.stock} | S/ {formatoImporte(p.precio)})
+                                        {p.nombre} (Stock: {p.stock})
                                     </option>
                                 ))}
                             </optgroup>

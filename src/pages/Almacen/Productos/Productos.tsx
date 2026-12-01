@@ -119,6 +119,7 @@ function Productos() {
     const [guardando, setGuardando] = useState(false);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [subiendo, setSubiendo] = useState(false);
+    const [toastImagen, setToastImagen] = useState("");
     const [preview, setPreview] = useState("");
     const [errorModal, setErrorModal] = useState<string | null>(null);
     const [pagina, setPagina] = useState(1);
@@ -202,6 +203,7 @@ function Productos() {
         setStockTexto("0");
         setArchivo(null);
         setPreview("");
+        setToastImagen("");
         setErrorModal(null);
     };
 
@@ -550,11 +552,7 @@ function Productos() {
                                 </div>
                             </div>
 
-                            {formId === null ? (
-                                <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-xs text-emerald-800 dark:text-emerald-300">
-                                    <strong>Alta en catálogo:</strong> El stock, costo de compra y precio de venta se asignarán al registrar la entrada de mercadería en el <strong>Kardex</strong> con su proveedor.
-                                </div>
-                            ) : (
+                            {formId !== null && (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div className="space-y-1">
                                         <label className="text-xs font-semibold text-slate-500">Precio Venta (S/)</label>
@@ -591,10 +589,33 @@ function Productos() {
                                     <input
                                         type="file"
                                         accept="image/*"
-                                        onChange={(e) => {
+                                        onChange={async (e) => {
                                             const f = e.target.files?.[0] ?? null;
-                                            setArchivo(f);
-                                            setPreview(f ? URL.createObjectURL(f) : "");
+                                            if (!f) {
+                                                setArchivo(null);
+                                                setPreview("");
+                                                return;
+                                            }
+                                            setPreview(URL.createObjectURL(f));
+                                            if (!token) {
+                                                setArchivo(f);
+                                                return;
+                                            }
+                                            setSubiendo(true);
+                                            setErrorModal(null);
+                                            setToastImagen("");
+                                            try {
+                                                const subida = await subirImagen(token, f);
+                                                setForm((prev) => ({ ...prev, imagen: subida.url }));
+                                                setArchivo(null);
+                                                setToastImagen("✓ La imagen se subió con éxito");
+                                                setTimeout(() => setToastImagen(""), 4000);
+                                            } catch (err) {
+                                                setArchivo(f);
+                                                setErrorModal(err instanceof Error ? err.message : "No se pudo subir la imagen a Cloudinary.");
+                                            } finally {
+                                                setSubiendo(false);
+                                            }
                                         }}
                                         className="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
                                         disabled={subiendo}
@@ -618,7 +639,7 @@ function Productos() {
                                                 {archivo ? archivo.name : "Imagen del producto"}
                                             </span>
                                             <span className="text-[11px] text-emerald-600 font-medium">
-                                                ✓ Lista para subida y almacenamiento
+                                                {subiendo ? "Subiendo a Cloudinary..." : form.imagen ? "✓ Imagen subida con éxito a Cloudinary" : "✓ Lista para subida"}
                                             </span>
                                         </div>
                                         <button
@@ -707,6 +728,12 @@ function Productos() {
                             Aceptar
                         </button>
                     </div>
+                </div>
+            )}
+
+            {toastImagen && (
+                <div className="fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-bottom-2">
+                    {toastImagen}
                 </div>
             )}
         </div>

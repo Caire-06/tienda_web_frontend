@@ -111,6 +111,7 @@ function Productos() {
     const [archivoImagen, setArchivoImagen] = useState<File | null>(null);
     const [previewImagen, setPreviewImagen] = useState<string>("");
     const [subiendoImagen, setSubiendoImagen] = useState(false);
+    const [toastImagen, setToastImagen] = useState("");
 
     // Modal Crear / Editar
     const [modalAbierto, setModalAbierto] = useState(false);
@@ -240,12 +241,35 @@ function Productos() {
         setModalAbierto(true);
     };
 
-    // Selección de archivo y previsualización inmediata
-    const handleArchivoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Selección de archivo, previsualización y subida inmediata a Cloudinary
+    const handleArchivoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
+        if (!file) return;
+        setPreviewImagen(URL.createObjectURL(file));
+        if (!token) {
             setArchivoImagen(file);
-            setPreviewImagen(URL.createObjectURL(file));
+            return;
+        }
+        setSubiendoImagen(true);
+        setErrorModal(null);
+        setToastImagen("");
+        try {
+            const resCloudinary = await subirImagen(token, file);
+            if (resCloudinary.url) {
+                setForm((prev) => ({ ...prev, imagen: resCloudinary.url }));
+                setArchivoImagen(null);
+                setToastImagen("✓ La imagen se subió con éxito");
+                setTimeout(() => setToastImagen(""), 4000);
+            }
+        } catch (cloudErr) {
+            setArchivoImagen(file);
+            setErrorModal(
+                cloudErr instanceof Error
+                    ? `Error al subir imagen a Cloudinary: ${cloudErr.message}`
+                    : "Error al subir imagen a Cloudinary."
+            );
+        } finally {
+            setSubiendoImagen(false);
         }
     };
 
@@ -672,11 +696,7 @@ function Productos() {
                                 </div>
                             </div>
 
-                            {!modoEdicion ? (
-                                <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 text-xs text-blue-800 dark:text-blue-300">
-                                    <strong>Alta en catálogo:</strong> El stock, costo de compra y precio de venta se asignarán al registrar la entrada de mercadería en el <strong>Kardex</strong> con su proveedor.
-                                </div>
-                            ) : (
+                            {modoEdicion && (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div>
                                         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -739,7 +759,7 @@ function Productos() {
                                                 {archivoImagen ? archivoImagen.name : "Imagen del producto"}
                                             </span>
                                             <span className="text-[11px] text-emerald-600 font-medium">
-                                                ✓ Lista para subida y almacenamiento en la nube
+                                                {subiendoImagen ? "Subiendo a Cloudinary..." : form.imagen ? "✓ Imagen subida con éxito a Cloudinary" : "✓ Lista para subida"}
                                             </span>
                                         </div>
                                         <button
@@ -835,6 +855,12 @@ function Productos() {
                             Aceptar
                         </button>
                     </div>
+                </div>
+            )}
+
+            {toastImagen && (
+                <div className="fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg border border-emerald-500 animate-in fade-in slide-in-from-bottom-2">
+                    {toastImagen}
                 </div>
             )}
         </div>
